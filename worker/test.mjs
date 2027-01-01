@@ -24,6 +24,14 @@ test('course dates, pause and muted kinds', () => {
   const p = base(); p.meds[0].paused = true; assert.equal(dueNow(p, tz, at('2027-01-02T09:00:00'), new Set()).length, 0);
   const c = base(); c.cat.remind = false; assert.equal(dueNow(c, tz, at('2027-01-02T21:00:00'), new Set()).length, 0);
 });
+test('course stages change dose and times on their date', () => {
+  const s = { ...base(), cat: {}, meds: [{ id: 'a', name: 'Железо', dose: '2 таблетки', food: 'after', times: ['09:00', '21:00'], days: all, start: '2027-01-01', end: '2027-02-28', steps: [{ from: '2027-02-01', dose: '1 таблетка', times: ['10:00'] }] }] };
+  const body = t => dueNow(s, tz, at(t), new Set()).map(x => x.body);
+  assert.deepEqual(body('2027-01-31T21:00:00'), ['Железо, 2 таблетки, после\u00a0еды']);
+  assert.deepEqual(body('2027-02-01T09:00:00'), []); assert.deepEqual(body('2027-02-01T10:00:00'), ['Железо, 1 таблетка, после\u00a0еды']);
+  assert.deepEqual(body('2027-02-28T10:00:00'), ['Железо, 1 таблетка, после\u00a0еды']); assert.deepEqual(body('2027-03-01T10:00:00'), []);
+  assert.equal(widgetData(s, tz, at('2027-02-01T08:00:00')).meds.total, 1);
+});
 test('cat push, widget and timezone', () => {
   assert.match(dueNow(base(), tz, at('2027-01-02T21:00:00'), new Set())[0].title, /Люциком/);
   const w = widgetData(base(), tz, at('2027-01-01T10:00:00')); assert.equal(w.meds.total, 3); assert.equal(w.meds.next.late, true);
@@ -63,6 +71,9 @@ test('full server flow: save, widget, push once, no push when taken, expired sub
   const body = { tz, widgetToken: W, sub, state: base() };
   assert.equal((await call('PUT', '/state', null, body)).status, 401);
   assert.equal((await call('PUT', '/state', T, { ...body, sub: { ...sub, endpoint: 'https://evil.test/x' } })).status, 400);
+  const steps = x => ({ ...body, state: { ...base(), meds: [{ ...base().meds[0], steps: x }] } });
+  assert.equal((await call('PUT', '/state', T, steps([{ from: 'soon', times: ['09:00'] }]))).status, 400); assert.equal((await call('PUT', '/state', T, steps([{ from: '2027-02-01', times: ['9'] }]))).status, 400);
+  assert.equal((await call('PUT', '/state', T, steps([{ from: '2027-02-01', dose: '1', times: ['09:00'] }]))).status, 200);
   assert.equal((await call('PUT', '/state', T, body)).status, 200);
   assert.equal((await call('GET', '/widget', T)).status, 404); assert.equal((await (await call('GET', '/widget', W)).json()).cat.total, 1);
   let calls = 0, status = 201; const real = globalThis.fetch; globalThis.fetch = async () => (calls++, new Response(null, { status }));

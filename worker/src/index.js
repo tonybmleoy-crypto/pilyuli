@@ -10,7 +10,8 @@ function valid(b) {
   const time = t => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
   try { new Intl.DateTimeFormat('en', { timeZone: b.tz }); } catch { return false; }
   return typeof b.tz === 'string' && TOKEN.test(b.widgetToken) && b.state && Array.isArray(b.state.meds)
-    && b.state.meds.every(m => typeof m.id === 'string' && typeof m.name === 'string' && Array.isArray(m.times) && m.times.every(time) && Array.isArray(m.days))
+    && b.state.meds.every(m => typeof m.id === 'string' && typeof m.name === 'string' && Array.isArray(m.times) && m.times.every(time) && Array.isArray(m.days)
+      && (m.steps === undefined || (Array.isArray(m.steps) && m.steps.every(s => /^\d{4}-\d\d-\d\d$/.test(s?.from) && Array.isArray(s.times) && s.times.every(time)))))
     && (b.state.cat?.times || []).every(time)
     && (!b.sub || (PUSH_HOSTS.test(b.sub.endpoint) && b.sub.keys?.p256dh && b.sub.keys?.auth));
 }

@@ -238,10 +238,34 @@ def f_gel():
 def f_drops():
     b = mat('b', '#b13cff', sss=.4, rough=.1); w = W(); l = mat('l', '#ffffff', rough=.3)
     group([cyl((0, 0, -.25), .58, 1.15, b, bev=.18), cyl((0, 0, -.28), .595, .55, l, bev=.02), cyl((0, 0, .48), .3, .36, w, bev=.05), cyl((0, 0, .82), .2, .42, P(), bev=.1)], (0, 14, 0)); shoot('form-drops', (0, 0, .08), 2.5, 360)
+def f_powder():
+    """Sachet: a pillow with crimped ends, a cut corner and a heap of powder in front."""
+    import random; random.seed(4)
+    mint = mat('mint', '#12cdb4', sss=.25, rough=.14); w = mat('w', '#ffffff', rough=.3); pw = mat('pw', '#fff6fa', rough=.75, coat=0, sss=.2); d = P()
+    n, k, W2, H = 64, 96, .66, 1.02; vs = []; fs = []
+    def y(u, v):  # half thickness; ribs on the sealed ends
+        seal = step(.8, .7, abs(v)); return .03+.3*seal*(1-abs(u)**2.6)*(1-(abs(v)/.8)**4 if abs(v) < .8 else 0)+(1-seal)*.014*math.sin(v*H*95)
+    for side in (-1, 1):
+        for j in range(k+1):
+            for i in range(n+1):
+                u, v = 2*i/n-1, 2*j/k-1; vs.append((u*W2*(1-.05*math.cos(v*math.pi/2)), side*y(u, v), v*H))
+    N = (n+1)*(k+1); at = lambda s, i, j: s*N+j*(n+1)+i
+    for j in range(k):
+        for i in range(n): fs += [(at(0, i, j), at(0, i+1, j), at(0, i+1, j+1), at(0, i, j+1)), (at(1, i, j), at(1, i, j+1), at(1, i+1, j+1), at(1, i+1, j))]
+        fs += [(at(0, 0, j), at(0, 0, j+1), at(1, 0, j+1), at(1, 0, j)), (at(0, n, j), at(1, n, j), at(1, n, j+1), at(0, n, j+1))]
+    for i in range(n): fs += [(at(0, i, 0), at(1, i, 0), at(1, i+1, 0), at(0, i+1, 0)), (at(0, i, k), at(0, i+1, k), at(1, i+1, k), at(1, i, k))]
+    me = bpy.data.meshes.new('sachet'); me.from_pydata(vs, [], fs); o = bpy.data.objects.new('sachet', me); bpy.context.collection.objects.link(o); finish(o, mint)
+    label = sphere((0, -.3, .1), (.34, .07, .34), w); drop = [rbox((0, -.385, .1), (.1, .05, .36), d, .02), rbox((0, -.388, .1), (.36, .05, .1), d, .02)]
+    group([o, label]+drop, (-6, 12, -14), (-.06, .12, .12))
+    heap = [sphere((.3, -.5, -.98), (.68, .42, .2), pw), sphere((.34, -.5, -.86), (.42, .32, .24), pw), sphere((.36, -.5, -.74), (.2, .18, .16), pw)]
+    h = fuse(heap, pw, .03, 12); t = bpy.data.textures.new('grain', 'CLOUDS'); t.noise_scale = .05; m = h.modifiers.new('d', 'DISPLACE'); m.texture = t; m.strength = .05
+    for _ in range(16):
+        r = random.uniform(.018, .04); sphere((random.uniform(-.45, 1.0), random.uniform(-.95, -.75), -1.08), (r, r, r), pw)
+    shoot('form-powder', (.04, 0, .02), 2.85, 360)
 run('buddy', buddy)
 run('lucik', lambda: (cat(), shoot('lucik', (.12, 0, .78), 4.5, 900)))
 run('lucik-mask', lambda: (cat(True), shoot('lucik-mask', (.25, 0, .78), 4.5, 900)))
 run('lucik-sleep', lambda: (cat(False, True), shoot('lucik-sleep', (.12, 0, .78), 4.5, 900)))
 run('star', lambda: (medal(), shoot('star', (0, .1, 0), 2.7, 320)))
-run('form-capsule', f_caps); run('form-tablet', f_tab); run('form-gel', f_gel); run('form-drops', f_drops)
+run('form-capsule', f_caps); run('form-tablet', f_tab); run('form-gel', f_gel); run('form-drops', f_drops); run('form-powder', f_powder)
 run('icon', icon)

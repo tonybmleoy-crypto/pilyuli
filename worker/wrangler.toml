@@ -13,4 +13,4 @@ VAPID_PUBLIC = "BC1J-S5dezxuKwPOHV8qHywTgZmLmXwJTFV6Y5lAyJ77k4a2T7KYNxOxcEQJeXta
 [[d1_databases]]
 binding = "DB"
 database_name = "pilyuli"
-database_id = "local"
+database_id = "b0c7f977-ed1a-4337-ac03-a65b2ef498cd"

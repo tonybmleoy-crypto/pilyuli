@@ -1,0 +1,341 @@
+import { WORDS } from './words.js';
+import { API, VAPID_PUBLIC } from './config.js';
+import { dayItems, nearest, toMin } from './schedule.js';
+
+/* ---------- state ---------- */
+const KEY = 'pilyuli-v1', ALL = [1, 2, 3, 4, 5, 6, 0], DN = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+const FORMS = { capsule: 'Капсула', tablet: 'Таблетка', gel: 'Витамин', drops: 'Капли' };
+const fresh = () => ({ meds: [], log: {}, plan: {}, remind: true, repeat: true, cat: { times: ['09:00', '21:00'], log: {}, seconds: 30, remind: true }, push: false, widget: false });
+let S; try { S = { ...fresh(), ...JSON.parse(localStorage.getItem(KEY)) }; } catch { S = fresh(); }
+const params = new URLSearchParams(location.search);
+let tab = params.get('tab') === 'cat' ? 'cat' : 'meds';
+let picked = null; // day opened in the meds list, null = today
+let month = null;  // first day of the month in the tracker
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const ico = n => `<svg aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const plural = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? b : c;
+const uid = () => b64(crypto.getRandomValues(new Uint8Array(6)));
+const b64 = b => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+/* ---------- dates ---------- */
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const day = s => new Date(s + 'T12:00:00');
+const shift = (s, n) => { const d = day(s); d.setDate(d.getDate() + n); return iso(d); };
+const today = () => iso(new Date());
+const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+const hhmm = () => new Date().toTimeString().slice(0, 5);
+const fmt = (s, o) => { const t = day(s).toLocaleDateString('ru-RU', o); return t[0].toUpperCase() + t.slice(1); };
+
+/* ---------- planned items ----------
+   Past days are frozen as they were planned, so editing a medicine never rewrites history. */
+function freeze() {
+  const t = today();
+  for (let i = 1; i <= 40; i++) { const d = shift(t, -i); if (S.start && d >= S.start && !S.plan[d]) S.plan[d] = snapshot(d); }
+  for (const box of [S.plan, S.log, S.cat.log]) for (const d of Object.keys(box)) if (d < shift(t, -400)) delete box[d];
+}
+const snapshot = d => dayItems(S, d, day(d).getDay()).map(({ done, ...i }) => ({ ...i, form: S.meds.find(m => i.key.startsWith(m.id + '|'))?.form }));
+function items(d, kind) {
+  if (S.start && d < S.start) return [];
+  const list = (S.plan[d] || snapshot(d)).filter(i => i.kind === kind);
+  return list.map(i => ({ ...i, done: kind === 'med' ? S.log[d]?.[i.key] : S.cat.log[d]?.[i.time] }));
+}
+const score = (d, kind) => { const l = items(d, kind), n = l.filter(i => i.done).length; return { n, of: l.length, full: l.length > 0 && n === l.length }; };
+function streak() {
+  let n = 0, d = today(); if (!score(d, 'cat').full) d = shift(d, -1);
+  while (score(d, 'cat').full) { n++; d = shift(d, -1); } return n;
+}
+
+function save(change) {
+  freeze(); S.start ||= today(); change?.();
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('Не получилось сохранить: в телефоне кончилось место'); }
+  render(); queueSync();
+}
+
+/** When a time is moved, today's mark moves with it to the closest free new time. */
+function carry(box, prefix, before, after) {
+  for (const t of before) {
+    if (after.includes(t) || !box?.[prefix + t]) continue;
+    const to = nearest(after.filter(a => !before.includes(a)).map(a => ({ time: a, done: box[prefix + a] })), toMin(t));
+    if (to) { box[prefix + to.time] = box[prefix + t]; delete box[prefix + t]; }
+  }
+}
+
+/* ---------- views ---------- */
+const word = w => `<svg class="word" viewBox="0 -4 1000 340" role="presentation"><defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1"><stop offset=".55" stop-color="#fff"/><stop offset="1" stop-color="#ffd3e2"/></linearGradient></defs><path fill="url(#wg)" d="${WORDS[w]}"/></svg>`;
+const stars = '<img class="star s1" src="img/star.webp" alt=""><img class="star s2" src="img/star.webp" alt=""><img class="star s3" src="img/star.webp" alt="">';
+const doseText = i => i.dose ? `${i.name}, ${i.dose}` : i.name;
+
+function until(time) {
+  const d = toMin(time) - nowMin();
+  if (d < 0) return `Время было в ${time}`; if (d === 0) return 'Прямо сейчас';
+  const h = Math.floor(d / 60), m = d % 60; return 'Через ' + [h && `${h} ч`, m && `${m} мин`].filter(Boolean).join(' ');
+}
+function hero({ title, w, img, cls = '', alt, next, status, button }) {
+  const on = S.push && permission() === 'granted';
+  return `<section class="hero"><h1 class="sr">${title}</h1>
+    <div class="top"><b>${next ? until(next.time) : 'Сегодня'}</b><span>${fmt(today(), { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+      <button class="round" data-act="reminders" aria-label="Напоминания: ${on ? 'включены' : 'выключены'}">${ico('bell')}${on ? '<i></i>' : ''}</button></div>
+    <div class="stage">${stars}<img class="who ${cls}" src="img/${img}.webp" alt="${alt}" width="900" height="900"></div>
+    ${word(w)}<p class="status">${status}</p>${button || ''}</section>`;
+}
+const chip = (img, t, s, act) => `<button class="chip" data-act="${act}"><img src="img/${img}.webp" alt=""><span><b>${t}</b><span>${s}</span></span></button>`;
+const pushLabel = () => S.push && permission() === 'granted' ? 'Включены' : 'Выключены';
+const installCard = () => standalone() ? '' : `<button class="install" data-act="install"><img src="icons/icon-192.png" alt=""><span><b>Поставить на экран «Домой»</b><span>Без этого пуши на iPhone не придут</span></span>${ico('next')}</button>`;
+
+function row(i, d) {
+  const late = d === today() && !i.done && toMin(i.time) < nowMin();
+  const sub = i.done ? `Отмечено в ${i.done}` : late ? `<span class="late">Ещё не отмечено</span>` : esc(i.dose || (i.kind === 'cat' ? 'Ингаляция' : ''));
+  const name = i.kind === 'cat' ? 'Подышать с Люциком' : esc(i.name);
+  return `<li><div class="row ${i.done ? 'is-done' : ''}"><span class="time">${i.time}</span>${i.kind === 'med' ? `<img src="img/form-${i.form || 'capsule'}.webp" alt="">` : ''}
+    <span class="t"><b>${name}</b><span>${sub}</span></span>
+    <button class="check" data-act="check" data-kind="${i.kind}" data-day="${d}" data-key="${esc(i.key)}" data-time="${i.time}" aria-pressed="${!!i.done}" aria-label="${name}, ${i.time}">${ico('check')}</button></div></li>`;
+}
+function schedule(m) {
+  const days = m.days.length === 7 ? 'каждый день' : ALL.filter(d => m.days.includes(d)).map(d => DN[d].toLowerCase()).join(', ');
+  const end = m.end ? (m.end < today() ? ', курс закончен' : `, до ${day(m.end).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}`) : '';
+  return m.paused ? 'На паузе' : `${m.times.join(', ')}, ${days}${end}`;
+}
+
+function medsView() {
+  const t = today(), list = items(t, 'med'), left = list.filter(i => !i.done), next = nearest(left, nowMin());
+  const same = next ? left.filter(i => i.time === next.time) : [];
+  const soon = next && toMin(next.time) - nowMin() <= 60;
+  let status = 'Добавьте первую таблетку, и я напомню о ней вовремя', button = `<button class="act" data-act="edit">Добавить</button>`;
+  if (next) { status = esc(same.length > 2 ? `${same.length} ${plural(same.length, 'лекарство', 'лекарства', 'лекарств')} в ${next.time}` : `${same.map(doseText).join(' и ')} в ${next.time}`); button = soon ? `<button class="act" data-act="take" data-time="${next.time}">${same.length > 1 ? 'Выпила всё' : 'Выпила'}</button>` : ''; }
+  else if (list.length) { status = 'На сегодня всё выпито'; button = ''; }
+  else if (S.meds.length) { status = 'Сегодня пить ничего не нужно'; button = ''; }
+  const d = picked || t, rows = items(d, 'med'), sc = score(t, 'med');
+  const week = Array.from({ length: 7 }, (_, i) => shift(t, i - 6));
+  return hero({ title: 'Пилюли', w: 'ПИЛЮЛИ', img: 'buddy', alt: 'Робот-капсула', next, status, button }) +
+    `<div class="chips">${chip('star', 'Сегодня', sc.of ? `${sc.n} из ${sc.of} выпито` : 'Приёмов нет', 'goto-today')}${chip('form-drops', 'Напоминания', pushLabel(), 'reminders')}${chip('lucik', 'Виджет', 'На главный экран', 'widget')}</div>` + installCard() +
+    `<section class="card" id="day"><h2>${d === t ? 'Сегодня' : fmt(d, { day: 'numeric', month: 'long' })}</h2><p class="sub">${rows.length ? `${rows.filter(i => i.done).length} из ${rows.length} выпито` : 'Приёмов нет'}</p>
+      <div class="week">${week.map(x => { const s = score(x, 'med'); return `<button data-act="day" data-day="${x}" aria-pressed="${x === d}" class="${s.full ? 'full' : s.n ? 'part' : ''}" aria-label="${fmt(x, { weekday: 'long', day: 'numeric', month: 'long' })}, ${s.n} из ${s.of}">${DN[day(x).getDay()]}<b>${day(x).getDate()}</b><i></i></button>`; }).join('')}</div>
+      ${rows.length ? `<ul class="rows">${rows.map(i => row(i, d)).join('')}</ul>` : ''}</section>
+    <section class="card"><h2>Все таблетки</h2><p class="sub">${S.meds.length ? 'Нажмите, чтобы изменить' : 'Список пока пуст'}</p>
+      ${S.meds.length ? `<ul class="rows">${S.meds.map(m => `<li><button class="row" data-act="edit" data-id="${m.id}"><img src="img/form-${m.form}.webp" alt=""><span class="t"><b>${esc(doseText(m))}</b><span>${schedule(m)}</span>${m.note ? `<br><span>${esc(m.note)}</span>` : ''}</span>${ico('next')}</button></li>`).join('')}</ul>`
+      : `<div class="empty"><img src="img/form-capsule.webp" alt="">Здесь будут названия, дозы и время приёма</div>`}</section>`;
+}
+
+const extras = d => Object.entries(S.cat.log[d] || {}).filter(([k]) => k[0] === 'x');
+function catView() {
+  const t = today(), list = items(t, 'cat'), next = nearest(list, nowMin()), n = streak();
+  const soon = next && toMin(next.time) - nowMin() <= 60;
+  const status = next ? `Подышать с Люциком в ${next.time}` : list.length ? 'Люцик сегодня надышался' : 'Выберите время ингаляций';
+  const button = soon ? `<button class="act" data-act="breathe">Подышать</button>` : !list.length ? `<button class="act" data-act="cat-settings">Выбрать время</button>` : '';
+  month ||= t.slice(0, 7) + '-01';
+  const first = day(month), len = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate(), pad = (first.getDay() + 6) % 7;
+  const cells = Array.from({ length: len }, (_, i) => shift(month, i)).map(d => {
+    const s = score(d, 'cat'), c = d > t ? 'future' : s.full ? 'full' : s.n ? 'part' : '';
+    return `<span class="day ${c} ${d === t ? 'now' : ''}" role="img" aria-label="${fmt(d, { day: 'numeric', month: 'long' })}${d > t ? '' : `, ${s.n} из ${s.of}`}">${day(d).getDate()}${s.full && d <= t ? '<img src="img/star.webp" alt="">' : ''}</span>`;
+  }).join('');
+  const ex = extras(t);
+  return hero({ title: 'Подышать с Люциком', w: 'ЛЮЦИК', img: next ? (soon ? 'lucik-mask' : 'lucik') : list.length ? 'lucik-sleep' : 'lucik', cls: 'cat', alt: 'Люцик', next, status, button }) +
+    `<div class="chips">${chip('star', 'Серия', n ? `${n} ${plural(n, 'день', 'дня', 'дней')} подряд` : 'Начнётся сегодня', 'goto-cal')}${chip('lucik-mask', 'Расписание', S.cat.times.join(', ') || 'Не выбрано', 'cat-settings')}${chip('form-drops', 'Напоминания', pushLabel(), 'reminders')}</div>` + installCard() +
+    `<section class="card" id="day"><h2>Сегодня</h2><p class="sub">${list.length ? `${list.filter(i => i.done).length} из ${list.length} ${plural(list.length, 'ингаляции', 'ингаляций', 'ингаляций')}` : 'Ингаляций нет'}</p>
+      <ul class="rows">${list.map(i => row(i, t)).join('')}${ex.map(([k, v]) => `<li><div class="row is-done"><span class="time">${v}</span><span class="t"><b>Дополнительная ингаляция</b></span><button class="icon" data-act="drop-extra" data-key="${k}" aria-label="Убрать ингаляцию в ${v}">${ico('close')}</button></div></li>`).join('')}</ul></section>
+    <section class="card" id="cal"><h2>Как дышит Люцик</h2><p class="sub">Звезда за день без пропусков</p>
+      <div class="month"><button class="icon" data-act="month" data-n="-1" aria-label="Предыдущий месяц">${ico('prev')}</button><b>${fmt(month, { month: 'long', year: 'numeric' }).replace(' г.', '')}</b><button class="icon" data-act="month" data-n="1" aria-label="Следующий месяц" ${month.slice(0, 7) >= t.slice(0, 7) ? 'disabled' : ''}>${ico('next')}</button></div>
+      <div class="cal">${ALL.map(d => `<small>${DN[d]}</small>`).join('')}${'<span></span>'.repeat(pad)}${cells}</div></section>`;
+}
+function render() {
+  const chips = $('.chips')?.scrollLeft;
+  $('#app').innerHTML = tab === 'cat' ? catView() : medsView();
+  if (chips) $('.chips').scrollLeft = chips;
+  document.querySelectorAll('.tabs button').forEach(b => b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  const c = $('#dock-cta'); c.dataset.act = tab === 'cat' ? 'breathe' : 'edit';
+  c.innerHTML = tab === 'cat' ? ico('air') + 'Подышать' : ico('plus') + 'Добавить';
+  const left = items(today(), 'med').concat(items(today(), 'cat')).filter(i => !i.done && toMin(i.time) <= nowMin()).length;
+  if (standalone()) left ? navigator.setAppBadge?.(left).catch(() => {}) : navigator.clearAppBadge?.().catch(() => {});
+}
+
+/* ---------- sheets ---------- */
+const sheet = $('#sheet');
+function open(title, body) {
+  sheet.innerHTML = `<header><h2 id="sheet-title" tabindex="-1" autofocus>${title}</h2><button class="icon" data-act="close" aria-label="Закрыть">${ico('close')}</button></header>${body}`;
+  if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0;
+}
+const timeBox = t => `<span class="timebox"><input type="time" name="time" value="${t}" required aria-label="Время"><button type="button" data-act="time-del" aria-label="Убрать время">${ico('close')}</button></span>`;
+const timesField = (list, label) => `<fieldset><legend>${label}</legend><div class="times">${list.map(timeBox).join('')}<button type="button" class="ghost" data-act="time-add">${ico('plus')}Ещё время</button></div><p class="err" id="e-time" role="alert"></p></fieldset>`;
+const readTimes = f => [...new Set([...f.querySelectorAll('[name=time]')].map(i => i.value).filter(Boolean))].sort();
+
+function editSheet(id) {
+  const m = S.meds.find(x => x.id === id) || { form: 'capsule', times: ['09:00'], days: ALL };
+  open(id ? 'Изменить' : 'Новая таблетка', `<form class="body" id="med" data-id="${id || ''}" novalidate>
+    <div class="field"><label for="f-name">Название</label><input class="in" id="f-name" name="name" maxlength="80" autocomplete="off" placeholder="Например, магний" value="${esc(m.name)}" aria-describedby="e-name"><p class="err" id="e-name" role="alert"></p></div>
+    <fieldset><legend>Вид</legend><div class="forms">${Object.entries(FORMS).map(([k, v]) => `<label><input type="radio" name="form" value="${k}" ${m.form === k ? 'checked' : ''}><span><img src="img/form-${k}.webp" alt="">${v}</span></label>`).join('')}</div></fieldset>
+    <div class="field"><label for="f-dose">Сколько за раз</label><input class="in" id="f-dose" name="dose" maxlength="40" autocomplete="off" placeholder="1 таблетка" value="${esc(m.dose)}"></div>
+    ${timesField(m.times, 'Когда')}
+    <fieldset><legend>По каким дням</legend><div class="days">${ALL.map(d => `<label><input type="checkbox" name="day" value="${d}" ${m.days.includes(d) ? 'checked' : ''}><span>${DN[d]}</span></label>`).join('')}</div><p class="err" id="e-day" role="alert"></p></fieldset>
+    <div class="two"><div class="field"><label for="f-start">Начало</label><input class="in" type="date" id="f-start" name="start" value="${m.start || today()}"></div>
+    <div class="field"><label for="f-end">Конец курса</label><input class="in" type="date" id="f-end" name="end" value="${m.end || ''}" aria-describedby="e-end"></div></div><p class="err" id="e-end" role="alert"></p>
+    <div class="field"><label for="f-note">Заметка</label><input class="in" id="f-note" name="note" maxlength="140" autocomplete="off" placeholder="После еды, запить водой" value="${esc(m.note)}"></div>
+    ${id ? `<label class="switch"><span>Пауза<small>Не показывать и не напоминать</small></span><input type="checkbox" name="paused" ${m.paused ? 'checked' : ''}></label>` : ''}
+    <div><button class="primary">${id ? 'Сохранить' : 'Добавить'}</button>${id ? `<button type="button" class="danger" data-act="delete" data-id="${id}">Удалить таблетку</button>` : ''}</div></form>`);
+}
+function submitMed(f) {
+  const d = new FormData(f), times = readTimes(f), days = d.getAll('day').map(Number), name = d.get('name').trim();
+  const bad = (sel, msg) => { $(sel).textContent = msg; return !!msg; };
+  const e = [[bad('#e-name', name ? '' : 'Напишите название'), '#f-name'], [bad('#e-time', times.length ? '' : 'Добавьте хотя бы одно время'), '[data-act=time-add]'],
+    [bad('#e-day', days.length ? '' : 'Выберите хотя бы один день'), '[name=day]'], [bad('#e-end', d.get('end') && d.get('end') < d.get('start') ? 'Конец курса раньше начала' : ''), '#f-end']];
+  $('#f-name').setAttribute('aria-invalid', !name);
+  const first = e.find(x => x[0]); if (first) return sheet.querySelector(first[1]).focus();
+  const id = f.dataset.id || uid();
+  const m = { id, name, form: d.get('form'), dose: d.get('dose').trim(), times, days, start: d.get('start') || today(), end: d.get('end') || '', note: d.get('note').trim(), paused: !!d.get('paused') };
+  save(() => { const i = S.meds.findIndex(x => x.id === id); if (i < 0) return S.meds.push(m); carry(S.log[today()], id + '|', S.meds[i].times, times); S.meds[i] = m; });
+  sheet.close(); toast(f.dataset.id ? 'Сохранено' : `${name}: добавлено`);
+  navigator.storage?.persist?.();
+}
+
+const SEC = [10, 20, 30, 45, 60, 120, 180, 300, 600, 900];
+const secText = s => s < 60 ? `${s} сек` : `${s / 60} мин`;
+function catSheet() {
+  open('Расписание Люцика', `<form class="body" id="cat-form" novalidate>${timesField(S.cat.times, 'Когда дышать')}
+    <fieldset><legend>Сколько длится</legend><div class="stepper"><button type="button" class="icon" data-act="sec" data-n="-1" aria-label="Меньше">−</button><output id="sec" data-s="${S.cat.seconds}">${secText(S.cat.seconds)}</output><button type="button" class="icon" data-act="sec" data-n="1" aria-label="Больше">+</button></div></fieldset>
+    <p class="note">Поставьте время и длительность, которые назначил ветеринар.</p><button class="primary">Сохранить</button></form>`);
+}
+
+/* ---------- push, widget, install ---------- */
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const permission = () => 'Notification' in window ? Notification.permission : 'unsupported';
+const canPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
+function installSheet() {
+  open('На экран «Домой»', `<div class="body"><ol class="steps"><li><span>Откройте эту страницу в Safari.</span></li><li><span>Нажмите «Поделиться»: квадрат со стрелкой вверх. В новых iOS он может быть в меню «…».</span></li><li><span>Выберите «На экран “Домой”» и нажмите «Добавить».</span></li><li><span>Откройте приложение с новой иконки и включите напоминания.</span></li></ol>
+    <p class="note">Добавляйте таблетки уже там: у Safari и у приложения на экране «Домой» отдельные списки.</p></div>`);
+}
+function remindersSheet() {
+  const on = S.push && permission() === 'granted';
+  let main;
+  if (!API) main = `<p class="note">Сервер пушей ещё не подключён. Список, отметки и трекер уже работают.</p>`;
+  else if (!canPush()) main = `<p class="note">${standalone() ? 'Этот телефон не поддерживает пуши для веб-приложений. Нужна iOS 16.4 или новее.' : 'На iPhone пуши работают только из приложения на экране «Домой».'}</p>${standalone() ? '' : '<button class="primary" data-act="install">Как поставить</button>'}`;
+  else if (permission() === 'denied') main = `<p class="note">Уведомления запрещены. Откройте «Настройки», «Уведомления», «Пилюли» и разрешите их.</p>`;
+  else main = on ? '' : `<p>Приложение пришлёт пуш, даже когда оно закрыто. Для этого расписание, названия таблеток и отметки за последние дни хранятся на сервере.</p><button class="primary" data-act="push-on">Включить пуши</button>`;
+  open('Напоминания', `<div class="body">${main}${on ? `<div>
+    <label class="switch"><span>Таблетки</span><input type="checkbox" data-set="remind" ${S.remind ? 'checked' : ''}></label>
+    <label class="switch"><span>Ингаляции Люцика</span><input type="checkbox" data-set="cat" ${S.cat.remind ? 'checked' : ''}></label>
+    <label class="switch"><span>Напомнить ещё раз<small>Через 15 минут, если не отмечено</small></span><input type="checkbox" data-set="repeat" ${S.repeat ? 'checked' : ''}></label></div>
+    <button class="primary" data-act="push-test">Прислать пробный пуш</button><button class="danger" data-act="push-off">Выключить пуши</button>` : ''}</div>`);
+}
+const secret = k => { let t = localStorage.getItem(k); if (!t) localStorage.setItem(k, t = b64(crypto.getRandomValues(new Uint8Array(32)))); return t; };
+async function api(method, path, body) {
+  const r = await fetch(API + path, { method, headers: { Authorization: 'Bearer ' + secret('pilyuli-token'), 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  if (!r.ok) throw new Error(r.status); return r.json();
+}
+async function subscription(create) {
+  if (!canPush()) return null;
+  const reg = await navigator.serviceWorker.ready; const s = await reg.pushManager.getSubscription();
+  if (s || !create) return s;
+  const key = Uint8Array.from(atob(VAPID_PUBLIC.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+}
+async function sync() {
+  if (!API || !(S.push || S.widget)) return;
+  const t = today(), keep = o => Object.fromEntries([shift(t, -1), t].filter(d => o[d]).map(d => [d, o[d]]));
+  const sub = S.push && permission() === 'granted' ? await subscription(true) : null;
+  await api('PUT', '/state', { tz: Intl.DateTimeFormat().resolvedOptions().timeZone, widgetToken: secret('pilyuli-widget'), sub: sub?.toJSON() || null,
+    state: { meds: S.meds.map(({ note, form, ...m }) => m), log: keep(S.log), remind: S.remind, repeat: S.repeat, cat: { times: S.cat.times, remind: S.cat.remind, log: keep(S.cat.log) } } });
+  localStorage.removeItem('pilyuli-dirty');
+}
+let syncTimer;
+function queueSync() {
+  if (!API || !(S.push || S.widget)) return;
+  localStorage.setItem('pilyuli-dirty', '1'); clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => sync().catch(() => toast('Нет связи с сервером. Отправлю изменения позже')), 400);
+}
+async function busy(btn, job, fail) {
+  btn.disabled = true; try { await job(); } catch (e) { console.error(e); toast(fail); } finally { btn.disabled = false; }
+}
+
+let widgetCode = '';
+async function widgetSheet() {
+  if (!API) return open('Виджет', `<div class="body"><p class="note">Виджет заработает, когда будет подключён сервер: оттуда он берёт расписание.</p></div>`);
+  open('Виджет', `<div class="body"><p>iPhone не разрешает веб-приложениям ставить виджеты, поэтому поможет бесплатное приложение Scriptable из App Store.</p>
+    <ol class="steps"><li><span>Установите Scriptable.</span></li><li><span>Нажмите кнопку ниже, чтобы скопировать код.</span></li><li><span>В Scriptable нажмите «+», вставьте код и назовите скрипт «Пилюли».</span></li><li><span>На главном экране добавьте виджет Scriptable, удерживайте его, выберите «Изменить виджет» и скрипт «Пилюли».</span></li></ol>
+    <button class="primary" data-act="widget-copy" disabled>Скопировать код</button><p class="note">В коде личный ключ к расписанию, не пересылайте его. iPhone сам решает, когда обновить виджет, обычно раз в 15–30 минут.</p></div>`);
+  try { widgetCode = (await (await fetch('widget.js')).text()).replace('__API__', API).replace('__TOKEN__', secret('pilyuli-widget')).replaceAll('__APP__', new URL('./', location.href).href);
+    const b = sheet.querySelector('[data-act=widget-copy]'); if (b) b.disabled = false; } catch { toast('Нет связи. Откройте виджет ещё раз, когда появится интернет'); }
+}
+
+/* ---------- breathing session ---------- */
+const br = $('#breathe'); let session = null;
+function startBreath() {
+  const total = S.cat.seconds; session = { end: Date.now() + total * 1000, total };
+  br.innerHTML = `<h2 id="br-title" tabindex="-1" autofocus>Дышим с Люциком</h2><div class="air"><div class="halo"></div><img src="img/lucik-mask.webp" alt="Люцик в маске для ингаляции"></div>
+    <div><div class="clock" role="timer"></div><div class="bar"><i></i></div><button class="act" data-act="breath-done">Готово</button><button class="quit" data-act="breath-quit">Закрыть без отметки</button></div>`;
+  br.showModal(); navigator.wakeLock?.request('screen').then(l => session ? session.lock = l : l.release()).catch(() => {});
+  session.timer = setInterval(tickBreath, 250); tickBreath();
+}
+function tickBreath() {
+  const left = Math.max(0, session.end - Date.now()), s = Math.ceil(left / 1000);
+  br.querySelector('.clock').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  br.querySelector('.bar i').style.width = `${100 - left / session.total / 10}%`;
+  if (!left) finishBreath(true);
+}
+function finishBreath(mark) {
+  if (!session) return; clearInterval(session.timer); session.lock?.release(); session = null; br.close();
+  if (!mark) return;
+  const t = today(), slot = nearest(items(t, 'cat'), nowMin());
+  // A session closes the nearest planned slot; far from any slot it counts as an extra one.
+  const near = slot && toMin(slot.time) - nowMin() <= 60 ? slot : null, key = near ? near.time : 'x' + Date.now();
+  navigator.vibrate?.(200);
+  save(() => (S.cat.log[t] ||= {})[key] = hhmm());
+  toast('Люцик подышал', () => save(() => delete S.cat.log[t][key]));
+}
+
+/* ---------- toast ---------- */
+let toastTimer, undo;
+function toast(text, back) {
+  const t = $('#toast'); undo = back; t.innerHTML = `<span>${esc(text)}</span>${back ? '<button data-act="undo">Отменить</button>' : ''}`;
+  try { t.hidePopover(); } catch {} t.showPopover?.(); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidePopover?.(), back ? 6000 : 3000);
+}
+
+/* ---------- events ---------- */
+const go = sel => $(sel).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+const acts = {
+  tab: b => { tab = b.dataset.tab; picked = month = null; render(); scrollTo(0, 0); },
+  day: b => { picked = b.dataset.day === today() ? null : b.dataset.day; render(); $(`[data-act=day][data-day="${b.dataset.day}"]`)?.focus({ preventScroll: true }); },
+  'goto-today': () => { picked = null; render(); go('#day'); }, 'goto-cal': () => go('#cal'),
+  check: b => { const { kind, day: d, key, time } = b.dataset;
+    save(() => { const box = kind === 'med' ? S.log : S.cat.log, k = kind === 'med' ? key : time; box[d] ||= {}; box[d][k] ? delete box[d][k] : box[d][k] = d === today() ? hhmm() : time; });
+    $(`.check[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); },
+  take: b => { const t = today(), keys = items(t, 'med').filter(i => !i.done && i.time === b.dataset.time).map(i => i.key);
+    save(() => { S.log[t] ||= {}; for (const k of keys) S.log[t][k] = hhmm(); }); toast('Отмечено', () => save(() => keys.forEach(k => delete S.log[t][k]))); },
+  edit: b => editSheet(b.dataset.id), close: () => sheet.close(), install: installSheet, reminders: remindersSheet, widget: widgetSheet, 'cat-settings': catSheet,
+  delete: b => { const i = S.meds.findIndex(m => m.id === b.dataset.id), m = S.meds[i]; save(() => S.meds.splice(i, 1)); sheet.close(); toast(`${m.name}: удалено`, () => save(() => S.meds.splice(i, 0, m))); },
+  'time-add': b => { const all = [...b.parentNode.querySelectorAll('input')]; b.insertAdjacentHTML('beforebegin', timeBox(all.some(i => i.value === '21:00') ? '14:00' : '21:00')); $('#e-time').textContent = ''; },
+  'time-del': b => b.parentNode.remove(),
+  sec: b => { const o = $('#sec'), i = Math.max(0, Math.min(SEC.length - 1, SEC.indexOf(+o.dataset.s) + +b.dataset.n)); o.dataset.s = SEC[i]; o.textContent = secText(SEC[i]); },
+  month: b => { const d = day(month); d.setMonth(d.getMonth() + +b.dataset.n); month = iso(d); render(); $(`[data-act=month][data-n="${b.dataset.n}"]`).focus({ preventScroll: true }); },
+  'drop-extra': b => { const t = today(), k = b.dataset.key, v = S.cat.log[t][k]; save(() => delete S.cat.log[t][k]); toast('Убрано', () => save(() => S.cat.log[t][k] = v)); },
+  breathe: startBreath, 'breath-done': () => finishBreath(true), 'breath-quit': () => finishBreath(false),
+  undo: () => { $('#toast').hidePopover(); undo?.(); },
+  'push-on': b => busy(b, async () => {
+    if (await Notification.requestPermission() !== 'granted') return remindersSheet();
+    S.push = true; try { await sync(); } catch (e) { S.push = false; throw e; } save(); remindersSheet(); toast('Пуши включены');
+  }, 'Не получилось включить пуши. Проверьте интернет и попробуйте ещё раз'),
+  'push-test': b => busy(b, async () => { await sync(); await api('POST', '/test'); toast('Отправлено, пуш придёт через пару секунд'); }, 'Пуш не ушёл. Проверьте интернет и попробуйте ещё раз'),
+  'push-off': b => busy(b, async () => {
+    if (S.widget) { S.push = false; await sync(); } else await api('DELETE', '/state');
+    S.push = false; (await subscription(false))?.unsubscribe(); save(); remindersSheet();
+  }, 'Не получилось выключить. Проверьте интернет и попробуйте ещё раз'),
+  'widget-copy': b => busy(b, async () => { await navigator.clipboard.writeText(widgetCode); S.widget = true; await sync(); save(); toast('Код скопирован'); }, 'Не получилось. Проверьте интернет и попробуйте ещё раз'),
+};
+document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) acts[b.dataset.act]?.(b); else if (e.target === sheet && e.clientY < sheet.getBoundingClientRect().top) sheet.close(); });
+document.addEventListener('submit', e => { e.preventDefault();
+  if (e.target.id === 'med') submitMed(e.target);
+  if (e.target.id === 'cat-form') { const t = readTimes(e.target); if (!t.length) return $('#e-time').textContent = 'Добавьте хотя бы одно время'; save(() => { carry(S.cat.log[today()], '', S.cat.times, t); S.cat.times = t; S.cat.seconds = +$('#sec').dataset.s; }); sheet.close(); toast('Сохранено'); } });
+document.addEventListener('change', e => { const k = e.target.dataset?.set; if (k) save(() => k === 'cat' ? S.cat.remind = e.target.checked : S[k] = e.target.checked); });
+br.addEventListener('cancel', e => { e.preventDefault(); finishBreath(false); });
+
+let lastTick = '';
+const refresh = () => { const k = today() + hhmm(); if (k !== lastTick && !document.hidden) { lastTick = k; if (!document.activeElement?.closest('main')) render(); } };
+setInterval(refresh, 5000);
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; lastTick = ''; picked = null; refresh(); if (S.push || localStorage.getItem('pilyuli-dirty')) sync().catch(() => {}); });
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(console.error);
+  navigator.serviceWorker.addEventListener('message', e => { if (e.data?.tab) { tab = e.data.tab; picked = null; render(); scrollTo(0, 0); } });
+}
+if (params.has('tab')) history.replaceState(null, '', './');
+render(); sync().catch(() => {});

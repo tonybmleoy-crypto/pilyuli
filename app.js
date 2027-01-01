@@ -77,12 +77,15 @@ function until(time) {
   if (d < 0) return `Время было в ${time}`; if (d === 0) return 'Прямо сейчас';
   const h = Math.floor(d / 60), m = d % 60; return 'Через ' + [h && `${h} ч`, m && `${m} мин`].filter(Boolean).join(' ');
 }
-function hero({ title, w, img, cls = '', alt, next, status, button }) {
+function topBar(text) {
   const on = S.push && permission() === 'granted';
-  return `<section class="hero"><h1 class="sr">${title}</h1>
-    <div class="top"><b>${next ? until(next.time) : 'Сегодня'}</b><span>${fmt(today(), { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+  return `<div class="top">${text ? `<b>${text}</b>` : ''}<span>${fmt(today(), { weekday: 'long', day: 'numeric', month: 'long' })}</span>
       <button class="round left" data-act="settings" aria-label="Настройки">${ico('settings')}</button>
-      <button class="round" data-act="reminders" aria-label="Напоминания: ${on ? 'включены' : 'выключены'}">${ico('bell')}${on ? '<i></i>' : ''}</button></div>
+      <button class="round" data-act="reminders" aria-label="Напоминания: ${on ? 'включены' : 'выключены'}">${ico('bell')}${on ? '<i></i>' : ''}</button></div>`;
+}
+function hero({ title, w, img, cls = '', alt, next, status, button }) {
+  return `<section class="hero"><h1 class="sr">${title}</h1>
+    ${topBar(next ? until(next.time) : 'Сегодня')}
     <div class="stage">${stars}<img class="who ${cls}" src="img/${img}.webp" alt="${alt}" width="900" height="900"></div>
     ${word(w)}<p class="status">${status}</p>${button || ''}</section>`;
 }
@@ -111,17 +114,27 @@ function ahead(m) {
   return `<br><span>С ${dm(s.from)}: ${esc(s.dose)}${same ? '' : ` в ${s.times.join(', ')}`}</span>`;
 }
 
+/** What to take next, readable at a glance: once there are medicines, this replaces the big illustration. */
+function nextDose(t, list, same, soon) {
+  const shell = body => `<section class="hero brief"><h1 class="sr">Пилюли</h1>${topBar('')}${body}</section>`;
+  if (!same.length) {
+    const d = Array.from({ length: 31 }, (_, i) => shift(t, i + 1)).find(x => items(x, 'med').length), first = d && items(d, 'med'), at = first?.filter(i => i.time === first[0].time);
+    return shell(`<div class="rest"><div><p class="big">${list.length ? 'На сегодня всё выпито' : 'Сегодня пить ничего не нужно'}</p>${d ? `<p class="how">${d === shift(t, 1) ? 'Завтра' : cap(dm(d))} в ${at[0].time}: ${esc(at.map(doseText).join(', '))}</p>` : ''}</div><img src="img/buddy.webp" alt=""></div>`);
+  }
+  const d = toMin(same[0].time) - nowMin(), h = Math.floor(Math.abs(d) / 60), m = Math.abs(d) % 60, gap = [h && `${h}\u00a0ч`, m && `${m}\u00a0мин`].filter(Boolean).join(' ');
+  return shell(`<p class="when"><b>${same[0].time}</b><span>${!d ? 'Прямо сейчас' : d > 0 ? `Через ${gap}` : `${gap} назад`}</span></p>
+    <ul class="doses ${same.length === 1 ? 'one' : ''}">${same.map(i => `<li><img src="img/form-${i.form || 'capsule'}.webp" alt=""><div><p class="big">${esc(i.name)}</p><p class="how">${esc(cap([i.dose || FORMS[i.form], FOOD[i.food]].filter(Boolean).join(', ')))}</p></div></li>`).join('')}</ul>
+    ${soon ? `<button class="act" data-act="take" data-time="${same[0].time}">${same.length > 1 ? 'Выпила всё' : 'Выпила'}</button>` : ''}`);
+}
+
 function medsView() {
   const t = today(), list = items(t, 'med'), left = list.filter(i => !i.done), next = nearest(left, nowMin());
   const same = next ? left.filter(i => i.time === next.time) : [];
   const soon = next && toMin(next.time) - nowMin() <= 60;
-  let status = 'Добавьте первое лекарство, и я напомню о нём вовремя', button = `<button class="act" data-act="edit">Добавить</button>`;
-  if (next) { status = esc(same.length > 2 ? `${same.length} ${plural(same.length, 'лекарство', 'лекарства', 'лекарств')} в ${next.time}` : `${same.map(doseText).join(' и ')} в ${next.time}`); button = soon ? `<button class="act" data-act="take" data-time="${next.time}">${same.length > 1 ? 'Выпила всё' : 'Выпила'}</button>` : ''; }
-  else if (list.length) { status = 'На сегодня всё выпито'; button = ''; }
-  else if (S.meds.length) { status = 'Сегодня пить ничего не нужно'; button = ''; }
-  const d = picked || t, rows = items(d, 'med'), sc = score(t, 'med');
+  const d = picked || t, rows = items(d, 'med');
   const week = Array.from({ length: 7 }, (_, i) => shift(t, i - 6));
-  return hero({ title: 'Пилюли', w: 'ПИЛЮЛИ', img: 'buddy', alt: 'Робот-капсула', next, status, button }) +
+  return (S.meds.length ? nextDose(t, list, same, soon) : hero({ title: 'Пилюли', w: 'ПИЛЮЛИ', img: 'buddy', alt: 'Робот-капсула',
+    status: 'Добавьте первое лекарство, и я напомню о нём вовремя', button: '<button class="act" data-act="edit">Добавить</button>' })) +
     installCard() +
     `<section class="card" id="day"><h2>${d === t ? 'Сегодня' : fmt(d, { day: 'numeric', month: 'long' })}</h2><p class="sub">${rows.length ? `${rows.filter(i => i.done).length} из ${rows.length} выпито` : 'Приёмов нет'}</p>
       <div class="week">${week.map(x => { const s = score(x, 'med'); return `<button data-act="day" data-day="${x}" aria-pressed="${x === d}" class="${s.full ? 'full' : s.n ? 'part' : ''}" aria-label="${fmt(x, { weekday: 'long', day: 'numeric', month: 'long' })}, ${s.n} из ${s.of}">${DN[day(x).getDay()]}<b>${day(x).getDate()}</b><i></i></button>`; }).join('')}</div>

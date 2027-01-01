@@ -40,6 +40,18 @@ main { max-width: 520px; margin: auto; padding-bottom: calc(112px + env(safe-are
 .hero .act { margin-top: 14px; min-height: 54px; padding: 0 30px; border-radius: 27px; background: #fff; color: var(--press); font: 800 1.5rem/1 Sofia, sans-serif; transition: scale .2s var(--out); }
 .act:active, .cta:active, .check:active, .primary:active { scale: .95; }
 
+/* next dose: replaces the illustration once the list is not empty */
+.brief { text-align: left; padding: calc(env(safe-area-inset-top) + 18px) 20px 20px; border-radius: 0 0 36px 36px; background: repeating-conic-gradient(from 7deg at 82% 46%, #ff2f76 0 14deg, var(--hot) 14deg 30deg); }
+.brief .top { text-align: center; margin: 0 -4px; }
+.when { display: flex; align-items: baseline; gap: 12px; margin-top: 14px; } .when b { font: 800 4.5rem/.95 Sofia, sans-serif; font-variant-numeric: tabular-nums; } .when span { font-size: 1.25rem; font-weight: 700; }
+.doses { list-style: none; padding: 0; margin-top: 10px; display: grid; gap: 10px; } .doses li { display: flex; align-items: center; gap: 12px; } .doses div, .rest div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.doses img { width: 64px; height: 64px; flex: none; object-fit: contain; filter: drop-shadow(0 6px 8px #7d002c59); } .doses .big { font-size: 1.75rem; }
+.one li { flex-direction: row-reverse; } .one img { width: 116px; height: 116px; margin: -18px -4px -8px 0; } .one .big { font-size: 2.5rem; }
+.how { font-size: 1.25rem; font-weight: 700; line-height: 1.25; margin-top: 4px; }
+.brief .act { width: 100%; margin-top: 18px; }
+.rest { display: flex; align-items: center; gap: 8px; margin-top: 14px; } .rest img { width: 124px; height: 124px; flex: none; margin-right: -8px; filter: drop-shadow(0 8px 10px #7d002c59); }
+@media (max-width: 374px) { .when b { font-size: 3.75rem; } .one .big { font-size: 2rem; } .one img, .rest img { width: 88px; height: 88px; } .how { font-size: 1.125rem; } }
+
 /* cards */
 .hero { margin-bottom: var(--gap); }
 .card { background: var(--card); border-radius: var(--r); margin: 0 10px var(--gap); padding: 24px 18px 12px; }

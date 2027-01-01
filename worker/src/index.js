@@ -44,7 +44,7 @@ export default {
     if (req.method === 'POST' && path === '/test') {
       const d = await db.prepare('SELECT sub FROM devices WHERE id = ?').bind(id).first();
       if (!d?.sub) return json({ error: 'no subscription' }, 404);
-      const r = await send(JSON.parse(d.sub), { title: 'Пуши работают', body: 'Напомню про таблетки и Люцика вовремя.', url: './', tag: 'test' }, env);
+      const r = await send(JSON.parse(d.sub), { title: 'Пуши работают', body: 'Напоминания будут приходить вовремя.', url: './', tag: 'test' }, env);
       return json({ ok: r.ok, status: r.status }, r.ok ? 200 : 502);
     }
     if (req.method === 'DELETE' && path === '/state') {

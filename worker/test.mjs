@@ -32,6 +32,11 @@ test('course stages change dose and times on their date', () => {
   assert.deepEqual(body('2027-02-28T10:00:00'), ['Железо, 1 таблетка, после\u00a0еды']); assert.deepEqual(body('2027-03-01T10:00:00'), []);
   assert.equal(widgetData(s, tz, at('2027-02-01T08:00:00')).meds.total, 1);
 });
+test('hidden cat section: no pushes, no widget items, medicines intact', () => {
+  const s = base(); s.cat.off = true; assert.equal(dueNow(s, tz, at('2027-01-02T21:00:00'), new Set()).length, 0);
+  assert.equal(dueNow(s, tz, at('2027-01-02T09:00:00'), new Set()).length, 1);
+  const w = widgetData(s, tz, at('2027-01-01T10:00:00')); assert.deepEqual(w.cat, { done: 0, total: 0, next: null, off: true }); assert.equal(w.meds.total, 3);
+});
 test('cat push, widget and timezone', () => {
   assert.match(dueNow(base(), tz, at('2027-01-02T21:00:00'), new Set())[0].title, /Люциком/);
   const w = widgetData(base(), tz, at('2027-01-01T10:00:00')); assert.equal(w.meds.total, 3); assert.equal(w.meds.next.late, true);

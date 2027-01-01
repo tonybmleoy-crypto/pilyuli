@@ -92,6 +92,7 @@ function hero({ title, w, img, cls = '', alt, next, status, button }) {
 const pushLabel = () => S.push && permission() === 'granted' ? 'Включены' : 'Выключены';
 const installCard = () => standalone() ? '' : `<button class="install" data-act="install"><img src="icons/icon-192.png" alt=""><span><b>Поставить на экран «Домой»</b><span>Без этого пуши на iPhone не придут</span></span>${ico('next')}</button>`;
 
+const check = (i, d, name, extra = '') => `<button class="check" data-act="check" data-kind="${i.kind}" data-day="${d}" data-key="${esc(i.key)}" data-time="${i.time}" aria-pressed="${!!i.done}" aria-label="${esc(name)}, ${i.time}${extra}">${ico('check')}</button>`;
 function row(i, d) {
   const late = d === today() && !i.done && toMin(i.time) < nowMin();
   const how = i.kind === 'med' ? esc(cap([i.dose, FOOD[i.food]].filter(Boolean).join(', '))) : late ? '<span class="late">Ещё не отмечено</span>' : 'Ингаляция';
@@ -99,12 +100,12 @@ function row(i, d) {
   const name = i.kind === 'cat' ? 'Подышать с Люциком' : esc(i.name);
   return `<li><div class="row ${i.done ? 'is-done' : ''}"><span class="time ${late ? 'late' : ''}">${i.time}</span>${i.kind === 'med' ? `<img src="img/form-${i.form || 'capsule'}.webp" alt="">` : ''}
     <span class="t"><b>${name}</b><span>${sub}</span></span>
-    <button class="check" data-act="check" data-kind="${i.kind}" data-day="${d}" data-key="${esc(i.key)}" data-time="${i.time}" aria-pressed="${!!i.done}" aria-label="${name}, ${i.time}${late ? ', время прошло' : ''}">${ico('check')}</button></div></li>`;
+    ${check(i, d, i.kind === 'cat' ? 'Подышать с Люциком' : i.name, late ? ', время прошло' : '')}</div></li>`;
 }
 function schedule(m) {
   const days = m.days.length === 7 ? 'каждый день' : ALL.filter(d => m.days.includes(d)).map(d => DN[d].toLowerCase()).join(', ');
   const end = m.end ? (m.end < today() ? ', курс закончен' : `, до\u00a0${dm(m.end)}`) : '';
-  return m.paused ? 'На паузе' : `${stageOn(m, today()).times.join(', ')}${FOOD[m.food] ? `, ${FOOD[m.food]}` : ''}, ${days}${end}`;
+  return m.paused ? 'На паузе' : `${stageOn(m, today()).times.join(', ')}, ${days}${end}`;
 }
 const dm = s => day(s).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }).replace(' ', '\u00a0');
 /** One line about the next change of the dose, if there is one ahead. */
@@ -119,29 +120,35 @@ function nextDose(t, list, same, soon) {
   const shell = body => `<section class="hero brief"><h1 class="sr">Пилюли</h1>${topBar('')}${body}</section>`;
   if (!same.length) {
     const d = Array.from({ length: 31 }, (_, i) => shift(t, i + 1)).find(x => items(x, 'med').length), first = d && items(d, 'med'), at = first?.filter(i => i.time === first[0].time);
-    return shell(`<div class="rest"><div><p class="big">${list.length ? 'На сегодня всё выпито' : 'Сегодня пить ничего не нужно'}</p>${d ? `<p class="how">${d === shift(t, 1) ? 'Завтра' : cap(dm(d))} в ${at[0].time}: ${esc(at.map(doseText).join(', '))}</p>` : ''}</div><img src="img/buddy.webp" alt=""></div>`);
+    return shell(`<div class="rest"><div><p class="big">${list.length ? 'На сегодня всё выпито' : 'Сегодня пить ничего не нужно'}</p>${d ? `<p class="how">${d === shift(t, 1) ? 'Завтра' : cap(dm(d))} в ${at[0].time}: ${esc(at.map(i => i.name).join(', '))}</p>` : ''}</div><img src="img/buddy.webp" alt=""></div>`);
   }
   const d = toMin(same[0].time) - nowMin(), h = Math.floor(Math.abs(d) / 60), m = Math.abs(d) % 60, gap = [h && `${h}\u00a0ч`, m && `${m}\u00a0мин`].filter(Boolean).join(' ');
-  return shell(`<p class="when"><b>${same[0].time}</b><span>${!d ? 'Прямо сейчас' : d > 0 ? `Через ${gap}` : `${gap} назад`}</span></p>
-    <ul class="doses ${same.length === 1 ? 'one' : ''}">${same.map(i => `<li><img src="img/form-${i.form || 'capsule'}.webp" alt=""><div><p class="big">${esc(i.name)}</p><p class="how">${esc(cap([i.dose || FORMS[i.form], FOOD[i.food]].filter(Boolean).join(', ')))}</p></div></li>`).join('')}</ul>
-    ${soon ? `<button class="act" data-act="take" data-time="${same[0].time}">${same.length > 1 ? 'Выпила всё' : 'Выпила'}</button>` : ''}`);
+  const one = same.length === 1, facts = i => `<p class="how"><span>${esc(i.dose || FORMS[i.form])}</span>${i.food ? `<span class="food-tag">${cap(FOOD[i.food])}</span>` : ''}</p>`;
+  return shell(`<p class="when">${!d ? `Сейчас, в ${same[0].time}` : d > 0 ? `В ${same[0].time}, через ${gap}` : `В ${same[0].time}, ${gap} назад`}</p>
+    <ul class="doses ${one ? 'one' : ''}">${same.map(i => `<li><img src="img/form-${i.form || 'capsule'}.webp" alt=""><div><p class="big">${esc(i.name)}</p>${facts(i)}</div>${one ? '' : check(i, t, i.name)}</li>`).join('')}</ul>
+    <button class="act ${soon ? '' : 'early'}" data-act="take" data-time="${same[0].time}">${!soon ? 'Отметить заранее' : one ? 'Выпила' : 'Выпила всё'}</button>`);
 }
 
 function medsView() {
   const t = today(), list = items(t, 'med'), left = list.filter(i => !i.done), next = nearest(left, nowMin());
-  const same = next ? left.filter(i => i.time === next.time) : [];
+  const order = ['before', 'with', '', 'after']; // what goes before the meal is taken first
+  const same = next ? left.filter(i => i.time === next.time).sort((a, b) => order.indexOf(a.food || '') - order.indexOf(b.food || '')) : [];
   const soon = next && toMin(next.time) - nowMin() <= 60;
-  const d = picked || t, rows = items(d, 'med');
-  const week = Array.from({ length: 7 }, (_, i) => shift(t, i - 6));
+  // The next dose lives in the summary only; the list holds the rest of the day, what needs attention first.
+  const rest = left.filter(i => !same.includes(i)), now = nowMin(), done = list.length - left.length;
+  const groups = [['Не отмечено', rest.filter(i => toMin(i.time) < now)], ['Позже', rest.filter(i => toMin(i.time) >= now)], ['Выпито', list.filter(i => i.done)]].filter(g => g[1].length);
+  const past = Array.from({ length: 7 }, (_, i) => shift(t, i - 7)), old = picked && items(picked, 'med');
   return (S.meds.length ? nextDose(t, list, same, soon) : hero({ title: 'Пилюли', w: 'ПИЛЮЛИ', img: 'buddy', alt: 'Робот-капсула',
     status: 'Добавьте первое лекарство, и я напомню о нём вовремя', button: '<button class="act" data-act="edit">Добавить</button>' })) +
     installCard() +
-    `<section class="card" id="day"><h2>${d === t ? 'Сегодня' : fmt(d, { day: 'numeric', month: 'long' })}</h2><p class="sub">${rows.length ? `${rows.filter(i => i.done).length} из ${rows.length} выпито` : 'Приёмов нет'}</p>
-      <div class="week">${week.map(x => { const s = score(x, 'med'); return `<button data-act="day" data-day="${x}" aria-pressed="${x === d}" class="${s.full ? 'full' : s.n ? 'part' : ''}" aria-label="${fmt(x, { weekday: 'long', day: 'numeric', month: 'long' })}, ${s.n} из ${s.of}">${DN[day(x).getDay()]}<b>${day(x).getDate()}</b><i></i></button>`; }).join('')}</div>
-      ${rows.length ? `<ul class="rows">${rows.map(i => row(i, d)).join('')}</ul>` : ''}</section>
-    <section class="card"><h2>Все лекарства</h2><p class="sub">${S.meds.length ? 'Нажмите, чтобы изменить' : 'Список пока пуст'}</p>
-      ${S.meds.length ? `<ul class="rows">${S.meds.map(m => `<li><button class="row" data-act="edit" data-id="${m.id}"><img src="img/form-${m.form}.webp" alt=""><span class="t"><b>${esc(doseText({ name: m.name, dose: stageOn(m, today()).dose }))}</b><span>${schedule(m)}</span>${ahead(m)}${m.note ? `<br><span>${esc(m.note)}</span>` : ''}</span>${ico('next')}</button></li>`).join('')}</ul>`
-      : `<div class="empty"><img src="img/form-capsule.webp" alt="">Здесь будут названия, дозы и время приёма</div>`}</section>`;
+    (groups.length ? `<section class="card" id="day"><div class="head"><h2>${same.length ? 'Ещё сегодня' : 'Сегодня'}</h2><p class="sub">Выпито ${done} из ${list.length}</p></div>
+      ${groups.map(([name, l]) => `${done === list.length ? '' : `<h3 class="group ${name === 'Не отмечено' ? 'late' : ''}">${name}</h3>`}<ul class="rows">${l.map(i => row(i, t)).join('')}</ul>`).join('')}</section>` : '') +
+    `<section class="card"><h2>Все лекарства</h2><p class="sub">${S.meds.length ? 'Нажмите, чтобы изменить' : 'Список пока пуст'}</p>
+      ${S.meds.length ? `<ul class="rows">${S.meds.map(m => `<li><button class="row" data-act="edit" data-id="${m.id}"><img src="img/form-${m.form}.webp" alt=""><span class="t"><b>${esc(m.name)}</b><span>${[esc(cap([stageOn(m, today()).dose, FOOD[m.food]].filter(Boolean).join(', '))), schedule(m)].filter(Boolean).join('<br>')}</span>${ahead(m)}${m.note ? `<br><span>${esc(m.note)}</span>` : ''}</span>${ico('next')}</button></li>`).join('')}</ul>`
+      : `<div class="empty"><img src="img/form-capsule.webp" alt="">Здесь будут названия, дозы и время приёма</div>`}</section>` +
+    (S.start && past[6] >= S.start ? `<section class="card"><h2>Прошлые дни</h2><p class="sub">Нажмите на день, чтобы посмотреть или исправить отметки</p>
+      <div class="week">${past.map(x => { const s = score(x, 'med'); return `<button data-act="day" data-day="${x}" aria-pressed="${x === picked}" class="${s.full ? 'full' : s.n ? 'part' : ''}" aria-label="${fmt(x, { weekday: 'long', day: 'numeric', month: 'long' })}, ${s.n} из ${s.of}">${DN[day(x).getDay()]}<b>${day(x).getDate()}</b><i></i></button>`; }).join('')}</div>
+      ${old ? (old.length ? `<ul class="rows">${old.map(i => row(i, picked)).join('')}</ul>` : `<p class="sub">${cap(dm(picked))} приёмов не было</p>`) : ''}</section>` : '');
 }
 
 const extras = d => Object.entries(S.cat.log[d] || {}).filter(([k]) => k[0] === 'x');
@@ -171,7 +178,8 @@ function render() {
   $('#app').innerHTML = tab === 'cat' ? catView() : medsView();
   document.querySelectorAll('.tabs button').forEach(b => b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   const c = $('#dock-cta'); c.dataset.act = tab === 'cat' ? 'breathe' : 'edit';
-  c.innerHTML = tab === 'cat' ? ico('air') + 'Подышать' : ico('plus') + 'Добавить';
+  c.innerHTML = tab === 'cat' ? ico('air') + 'Подышать' : ico('plus') + (S.meds.length ? '<span class="sr">Добавить лекарство</span>' : 'Добавить');
+  c.classList.toggle('quiet', tab !== 'cat' && S.meds.length > 0);
   const left = items(today(), 'med').concat(items(today(), 'cat')).filter(i => !i.done && toMin(i.time) <= nowMin()).length;
   if (standalone()) left ? navigator.setAppBadge?.(left).catch(() => {}) : navigator.clearAppBadge?.().catch(() => {});
 }
@@ -348,7 +356,7 @@ function toast(text, back) {
 /* ---------- events ---------- */
 const acts = {
   tab: b => { tab = b.dataset.tab; picked = month = null; render(); scrollTo(0, 0); },
-  day: b => { picked = b.dataset.day === today() ? null : b.dataset.day; render(); $(`[data-act=day][data-day="${b.dataset.day}"]`)?.focus({ preventScroll: true }); },
+  day: b => { picked = picked === b.dataset.day ? null : b.dataset.day; render(); $(`[data-act=day][data-day="${b.dataset.day}"]`)?.focus({ preventScroll: true }); },
   check: b => { const { kind, day: d, key, time } = b.dataset;
     save(() => { const box = kind === 'med' ? S.log : S.cat.log, k = kind === 'med' ? key : time; box[d] ||= {}; box[d][k] ? delete box[d][k] : box[d][k] = d === today() ? hhmm() : time; });
     $(`.check[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); },

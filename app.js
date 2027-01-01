@@ -6,11 +6,10 @@ import { dayItems, nearest, toMin, stageOn, FOOD } from './schedule.js';
 const KEY = 'pilyuli-v1', ALL = [1, 2, 3, 4, 5, 6, 0], DN = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
 const FORMS = { capsule: 'Капсула', tablet: 'Таблетка', gel: 'Витамин', drops: 'Капли', powder: 'Порошок' };
 const DOSE = { capsule: '1 капсула', tablet: '1 таблетка', gel: '1 штука', drops: '10 капель', powder: '1 пакетик' }; // placeholders
-const fresh = () => ({ meds: [], log: {}, plan: {}, remind: true, repeat: true, cat: { times: ['09:00', '21:00'], log: {}, seconds: 15, remind: true }, push: false, widget: false });
+const fresh = () => ({ meds: [], log: {}, plan: {}, remind: true, repeat: true, cat: { times: ['09:00', '21:00'], log: {}, remind: true }, push: false, widget: false });
 // A copy of the data as it was before the first launch of this version. The app only adds fields, this is insurance.
 try { const raw = localStorage.getItem(KEY); if (raw && !localStorage.getItem(KEY + '-before-stages')) localStorage.setItem(KEY + '-before-stages', raw); } catch {}
 let S; try { S = { ...fresh(), ...JSON.parse(localStorage.getItem(KEY)) }; } catch { S = fresh(); }
-if (!S.cat.ownSeconds && S.cat.seconds === 30) S.cat.seconds = 15; // the old default
 const params = new URLSearchParams(location.search);
 let tab = params.get('tab') === 'cat' ? 'cat' : 'meds';
 let picked = null; // day opened in the meds list, null = today
@@ -245,12 +244,9 @@ function submitMed(f) {
   navigator.storage?.persist?.();
 }
 
-const SEC = [10, 15, 20, 30, 45, 60, 120, 180, 300, 600, 900];
-const secText = s => s < 60 ? `${s} сек` : `${s / 60} мин`;
 function catSheet() {
   open('Расписание Люцика', `<form class="body" id="cat-form" novalidate>${timesField(S.cat.times, 'Когда дышать')}
-    <fieldset><legend>Сколько длится</legend><div class="stepper"><button type="button" class="icon" data-act="sec" data-n="-1" aria-label="Меньше">−</button><output id="sec" data-s="${S.cat.seconds}">${secText(S.cat.seconds)}</output><button type="button" class="icon" data-act="sec" data-n="1" aria-label="Больше">+</button></div></fieldset>
-    <p class="note">Поставьте время и длительность, которые назначил ветеринар.</p><button class="primary">Сохранить</button></form>`);
+    <p class="note">Поставьте время, которое назначил ветеринар.</p><button class="primary">Сохранить</button></form>`);
 }
 
 /* ---------- push, widget, install ---------- */
@@ -320,28 +316,15 @@ async function widgetSheet() {
     const b = sheet.querySelector('[data-act=widget-copy]'); if (b) b.disabled = false; } catch { toast('Нет связи. Откройте виджет ещё раз, когда появится интернет'); }
 }
 
-/* ---------- breathing session ---------- */
-const br = $('#breathe'); let session = null;
-function startBreath() {
-  const total = S.cat.seconds; session = { end: Date.now() + total * 1000, total };
-  br.innerHTML = `<h2 id="br-title" tabindex="-1" autofocus>Дышим с Люциком</h2><div class="air"><div class="halo"></div><img src="img/lucik-mask.webp" alt="Люцик в маске для ингаляции"></div>
-    <div><div class="clock" role="timer"></div><div class="bar"><i></i></div><button class="act" data-act="breath-done">Готово</button><button class="quit" data-act="breath-quit">Закрыть без отметки</button></div>`;
-  br.showModal(); navigator.wakeLock?.request('screen').then(l => session ? session.lock = l : l.release()).catch(() => {});
-  session.timer = setInterval(tickBreath, 250); tickBreath();
-}
-function tickBreath() {
-  const left = Math.max(0, session.end - Date.now()), s = Math.ceil(left / 1000);
-  br.querySelector('.clock').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-  br.querySelector('.bar i').style.width = `${100 - left / session.total / 10}%`;
-  if (!left) finishBreath(true);
-}
-function finishBreath(mark) {
-  if (!session) return; clearInterval(session.timer); session.lock?.release(); session = null; br.close();
-  if (!mark) return;
+/* ---------- inhalation ---------- */
+let lastBreath = 0;
+/** One tap marks it: both hands are busy holding the cat, so there is no timer. */
+function breathe() {
+  if (Date.now() - lastBreath < 1500) return; // a double tap must not close the next slot too
+  lastBreath = Date.now();
   const t = today(), near = nearest(items(t, 'cat').filter(i => toMin(i.time) - nowMin() <= 60), nowMin());
-  // A session closes the nearest planned slot that is due or missed; with none left it counts as an extra one.
+  // It closes the nearest planned slot that is due or missed; with none left it counts as an extra one.
   const key = near ? near.time : 'x' + Date.now();
-  navigator.vibrate?.(200);
   save(() => (S.cat.log[t] ||= {})[key] = hhmm());
   toast('Люцик подышал', () => save(() => delete S.cat.log[t][key]));
 }
@@ -370,10 +353,9 @@ const acts = {
     numberPhases(); const p = phases().at(-1); p.scrollIntoView({ block: 'start' }); p.querySelector('[name=dose]').focus({ preventScroll: true }); },
   'phase-del': b => { b.closest('.phase').remove(); numberPhases(); $('[data-act=phase-add]').focus(); },
   'time-del': b => b.parentNode.remove(),
-  sec: b => { const o = $('#sec'), i = Math.max(0, Math.min(SEC.length - 1, SEC.indexOf(+o.dataset.s) + +b.dataset.n)); o.dataset.s = SEC[i]; o.textContent = secText(SEC[i]); },
   month: b => { const d = day(month); d.setMonth(d.getMonth() + +b.dataset.n); month = iso(d); render(); $(`[data-act=month][data-n="${b.dataset.n}"]`).focus({ preventScroll: true }); },
   'drop-extra': b => { const t = today(), k = b.dataset.key, v = S.cat.log[t][k]; save(() => delete S.cat.log[t][k]); toast('Убрано', () => save(() => S.cat.log[t][k] = v)); },
-  breathe: startBreath, 'breath-done': () => finishBreath(true), 'breath-quit': () => finishBreath(false),
+  breathe,
   undo: () => { $('#toast').hidePopover(); undo?.(); },
   'push-on': b => busy(b, async () => {
     if (await Notification.requestPermission() !== 'granted') return remindersSheet();
@@ -389,11 +371,10 @@ const acts = {
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) acts[b.dataset.act]?.(b); else if (e.target === sheet && e.clientY < sheet.getBoundingClientRect().top) sheet.close(); });
 document.addEventListener('submit', e => { e.preventDefault();
   if (e.target.id === 'med') submitMed(e.target);
-  if (e.target.id === 'cat-form') { const t = readTimes(e.target); if (!t.length) return $('#e-time').textContent = 'Добавьте хотя бы одно время'; save(() => { carry(S.cat.log[today()], '', S.cat.times, t); S.cat.times = t; S.cat.seconds = +$('#sec').dataset.s; S.cat.ownSeconds = true; }); sheet.close(); toast('Сохранено'); } });
+  if (e.target.id === 'cat-form') { const t = readTimes(e.target); if (!t.length) return $('#e-time').textContent = 'Добавьте хотя бы одно время'; save(() => { carry(S.cat.log[today()], '', S.cat.times, t); S.cat.times = t; }); sheet.close(); toast('Сохранено'); } });
 document.addEventListener('input', e => { const x = e.target.closest?.('.field, fieldset')?.querySelector('.err') || (e.target.name === 'end' || e.target.name === 'start' ? $('#e-end') : null); if (x) x.textContent = ''; e.target.removeAttribute?.('aria-invalid'); });
 document.addEventListener('change', e => { if (e.target.name === 'form') sheet.querySelectorAll('[name=dose]').forEach(i => i.placeholder = DOSE[e.target.value]);
   const k = e.target.dataset?.set; if (k) save(() => k === 'lucik' ? S.cat.off = !e.target.checked : k === 'cat' ? S.cat.remind = e.target.checked : S[k] = e.target.checked); });
-br.addEventListener('cancel', e => { e.preventDefault(); finishBreath(false); });
 
 let lastTick = '';
 const refresh = () => { const k = today() + hhmm(); if (k !== lastTick && !document.hidden) { lastTick = k; if (!document.activeElement?.closest('main')) render(); } };

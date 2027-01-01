@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Пилюли и Люцик</title>
+<meta name="description" content="Напоминания о таблетках и ингаляциях Люцика">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#ff1668">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Пилюли">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="preload" href="fonts/sofia-cyr.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<svg width="0" height="0" hidden>
+  <defs>
+    <symbol id="i-pill" viewBox="0 0 24 24"><rect x="2.6" y="7.4" width="18.8" height="9.2" rx="4.6" transform="rotate(-45 12 12)"/><path d="m8.8 8.8 6.4 6.4"/></symbol>
+    <symbol id="i-cat" viewBox="0 0 24 24"><path d="M4 4.5v8.3a8 7.4 0 0 0 16 0V4.5l-4.6 3a10 10 0 0 0-6.8 0z"/><path d="M9 12.4v.8M15 12.4v.8M10.8 15.8l1.2.9 1.2-.9"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 10a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 15 6 10ZM10 20h4"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.8 4.6 4.5L19 7.5"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/></symbol>
+    <symbol id="i-air" viewBox="0 0 24 24"><path d="M3 9h10.5A2.75 2.75 0 1 0 11 5.2M3 13h15a2.75 2.75 0 1 1-2.5 3.8M3 17h7"/></symbol>
+  </defs>
+</svg>
+<main id="app"></main>
+<nav class="dock" aria-label="Разделы">
+  <div class="tabs">
+    <button data-act="tab" data-tab="meds"><svg><use href="#i-pill"/></svg>Пилюли</button>
+    <button data-act="tab" data-tab="cat"><svg><use href="#i-cat"/></svg>Люцик</button>
+  </div>
+  <button class="cta" id="dock-cta"></button>
+</nav>
+<dialog id="sheet" class="sheet" aria-labelledby="sheet-title"></dialog>
+<dialog id="breathe" class="breathe" aria-labelledby="br-title"></dialog>
+<div id="toast" class="toast" role="status" popover="manual"></div>
+<noscript>Для работы приложения нужен JavaScript.</noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>

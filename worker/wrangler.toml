@@ -1,0 +1,16 @@
+name = "pilyuli-push"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+
+[triggers]
+crons = ["* * * * *"]
+
+[vars]
+ALLOWED_ORIGIN = "https://tonybmleoy-crypto.github.io"
+APP_URL = "https://tonybmleoy-crypto.github.io/pilyuli/"
+VAPID_PUBLIC = "BC1J-S5dezxuKwPOHV8qHywTgZmLmXwJTFV6Y5lAyJ77k4a2T7KYNxOxcEQJeXtaI4DbIOENWsyZgQZpbno1ipA"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "pilyuli"
+database_id = "local"

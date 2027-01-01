@@ -202,7 +202,7 @@ const permission = () => 'Notification' in window ? Notification.permission : 'u
 const canPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
 function installSheet() {
-  open('На экран «Домой»', `<div class="body"><ol class="steps"><li><span>Откройте эту страницу в Safari.</span></li><li><span>Нажмите «Поделиться»: квадрат со стрелкой вверх. В новых iOS он может быть в меню «…».</span></li><li><span>Выберите «На экран “Домой”» и нажмите «Добавить».</span></li><li><span>Откройте приложение с новой иконки и включите напоминания.</span></li></ol>
+  open('На экран «Домой»', `<div class="body"><ol class="steps"><li><span>Откройте эту страницу в Safari.</span></li><li><span>Нажмите «Поделиться». Если кнопки не видно, она внутри меню рядом с адресом.</span></li><li><span>Нажмите «Показать больше», затем «Добавить на экран “Домой”» и «Добавить».</span></li><li><span>Откройте приложение с новой иконки и включите напоминания.</span></li></ol>
     <p class="note">Добавляйте таблетки уже там: у Safari и у приложения на экране «Домой» отдельные списки.</p></div>`);
 }
 function remindersSheet() {
@@ -223,12 +223,13 @@ async function api(method, path, body) {
   const r = await fetch(API + path, { method, headers: { Authorization: 'Bearer ' + secret('pilyuli-token'), 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
   if (!r.ok) throw new Error(r.status); return r.json();
 }
+const limit = (job, ms) => Promise.race([job, new Promise((_, no) => setTimeout(no, ms, new Error('timeout')))]);
 async function subscription(create) {
   if (!canPush()) return null;
-  const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => setTimeout(no, 10000, new Error('service worker is not ready')))]); const s = await reg.pushManager.getSubscription();
+  const reg = await limit(navigator.serviceWorker.ready, 10000); const s = await reg.pushManager.getSubscription();
   if (s || !create) return s;
   const key = Uint8Array.from(atob(VAPID_PUBLIC.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
-  return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  return limit(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }), 20000);
 }
 async function sync() {
   if (!API || !(S.push || S.widget)) return;

@@ -225,7 +225,7 @@ async function api(method, path, body) {
 }
 async function subscription(create) {
   if (!canPush()) return null;
-  const reg = await navigator.serviceWorker.ready; const s = await reg.pushManager.getSubscription();
+  const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => setTimeout(no, 10000, new Error('service worker is not ready')))]); const s = await reg.pushManager.getSubscription();
   if (s || !create) return s;
   const key = Uint8Array.from(atob(VAPID_PUBLIC.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
   return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });

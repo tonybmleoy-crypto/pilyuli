@@ -24,8 +24,7 @@ if (!d) text(w, 'Нет связи с «Пилюлями». Откройте п�
 else {
   const row = w.addStack(); small ? row.layoutVertically() : row.layoutHorizontally(); row.centerAlignContent();
   block(row, 'Пилюли', d.meds, n => n.late ? 'Не отмечено: ' + n.name : n.name);
-  row.addSpacer(small ? 8 : null);
-  block(row, 'Люцик', d.cat, n => n.late ? 'Ещё не дышал' : 'Подышать');
+  if (!d.cat.off) { row.addSpacer(small ? 8 : null); block(row, 'Люцик', d.cat, n => n.late ? 'Ещё не дышал' : 'Подышать'); }
   if (!small && img) { row.addSpacer(); const i = row.addImage(img); i.imageSize = new Size(76, 76); i.cornerRadius = 20; }
   if (old) { w.addSpacer(4); text(w, 'Данные от ' + d.date, Font.systemFont(10)); }
 }

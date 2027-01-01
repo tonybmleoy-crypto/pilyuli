@@ -92,6 +92,7 @@ main { max-width: 520px; margin: auto; padding-bottom: calc(112px + env(safe-are
 .tabs [aria-current=page] { background: #ffffff2e; }
 .tabs svg { width: 22px; height: 22px; }
 .cta { display: flex; align-items: center; gap: 6px; min-height: 60px; padding: 0 17px 0 12px; border-radius: 30px; background: var(--press); color: #fff; font-weight: 650; box-shadow: 0 8px 22px #b5003f59; transition: scale .2s var(--out); }
+.dock.solo { justify-content: center; } .solo .tabs { display: none; }
 @media (max-width: 374px) { .tabs button { padding: 0 9px; } .tabs svg { display: none; } .cta { padding: 0 12px 0 8px; font-size: .9375rem; } }
 
 /* sheets */

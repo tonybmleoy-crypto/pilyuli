@@ -25,7 +25,7 @@ export function dayItems(state, date, dow) {
     for (const t of times) out.push({ kind: 'med', key: `${m.id}|${t}`, time: t, name: m.name, dose: dose || '', food: m.food || '', done: !!taken[`${m.id}|${t}`] });
   }
   const done = state.cat?.log?.[date] || {};
-  for (const t of state.cat?.times || []) out.push({ kind: 'cat', key: `cat|${t}`, time: t, done: !!done[t] });
+  if (!state.cat?.off) for (const t of state.cat?.times || []) out.push({ kind: 'cat', key: `cat|${t}`, time: t, done: !!done[t] });
   return out.sort((a, b) => a.time.localeCompare(b.time));
 }
 
@@ -71,5 +71,5 @@ export function widgetData(state, tz, ms) {
   const meds = items.filter(i => i.kind === 'med'), cat = items.filter(i => i.kind === 'cat');
   const pick = list => { const n = nearest(list, now.minutes); return n ? { time: n.time, name: n.name, dose: n.dose, late: toMin(n.time) < now.minutes } : null; };
   return { date: now.date, meds: { done: meds.filter(i => i.done).length, total: meds.length, next: pick(meds) },
-    cat: { done: cat.filter(i => i.done).length, total: cat.length, next: pick(cat) } };
+    cat: { done: cat.filter(i => i.done).length, total: cat.length, next: pick(cat), off: !!state.cat?.off } };
 }

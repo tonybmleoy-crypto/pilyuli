@@ -278,9 +278,9 @@ function tickBreath() {
 function finishBreath(mark) {
   if (!session) return; clearInterval(session.timer); session.lock?.release(); session = null; br.close();
   if (!mark) return;
-  const t = today(), slot = nearest(items(t, 'cat'), nowMin());
-  // A session closes the nearest planned slot; far from any slot it counts as an extra one.
-  const near = slot && toMin(slot.time) - nowMin() <= 60 ? slot : null, key = near ? near.time : 'x' + Date.now();
+  const t = today(), near = nearest(items(t, 'cat').filter(i => toMin(i.time) - nowMin() <= 60), nowMin());
+  // A session closes the nearest planned slot that is due or missed; with none left it counts as an extra one.
+  const key = near ? near.time : 'x' + Date.now();
   navigator.vibrate?.(200);
   save(() => (S.cat.log[t] ||= {})[key] = hhmm());
   toast('Люцик подышал', () => save(() => delete S.cat.log[t][key]));

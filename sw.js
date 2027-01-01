@@ -1,4 +1,4 @@
-const V = 'pilyuli-654c35f'; // deploy.sh puts the commit id here, so every release gets its own complete cache
+const V = 'pilyuli-5a78308'; // deploy.sh puts the commit id here, so every release gets its own complete cache
 const FILES = ['./', 'styles.css', 'app.js', 'schedule.js', 'words.js', 'config.js', 'widget.js', 'manifest.webmanifest', 'fonts/sofia-cyr.woff', 'fonts/sofia-lat.woff', 'icons/icon-180.png', 'icons/icon-192.png',
   ...['buddy', 'lucik', 'lucik-mask', 'lucik-sleep', 'star', 'form-capsule', 'form-tablet', 'form-gel', 'form-drops'].map(n => `img/${n}.webp`)];
 addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => skipWaiting())));

@@ -5,8 +5,9 @@ import { dayItems, nearest, toMin } from './schedule.js';
 /* ---------- state ---------- */
 const KEY = 'pilyuli-v1', ALL = [1, 2, 3, 4, 5, 6, 0], DN = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
 const FORMS = { capsule: 'Капсула', tablet: 'Таблетка', gel: 'Витамин', drops: 'Капли' };
-const fresh = () => ({ meds: [], log: {}, plan: {}, remind: true, repeat: true, cat: { times: ['09:00', '21:00'], log: {}, seconds: 30, remind: true }, push: false, widget: false });
+const fresh = () => ({ meds: [], log: {}, plan: {}, remind: true, repeat: true, cat: { times: ['09:00', '21:00'], log: {}, seconds: 15, remind: true }, push: false, widget: false });
 let S; try { S = { ...fresh(), ...JSON.parse(localStorage.getItem(KEY)) }; } catch { S = fresh(); }
+if (!S.cat.ownSeconds && S.cat.seconds === 30) S.cat.seconds = 15; // the old default
 const params = new URLSearchParams(location.search);
 let tab = params.get('tab') === 'cat' ? 'cat' : 'meds';
 let picked = null; // day opened in the meds list, null = today
@@ -188,7 +189,7 @@ function submitMed(f) {
   navigator.storage?.persist?.();
 }
 
-const SEC = [10, 20, 30, 45, 60, 120, 180, 300, 600, 900];
+const SEC = [10, 15, 20, 30, 45, 60, 120, 180, 300, 600, 900];
 const secText = s => s < 60 ? `${s} сек` : `${s / 60} мин`;
 function catSheet() {
   open('Расписание Люцика', `<form class="body" id="cat-form" novalidate>${timesField(S.cat.times, 'Когда дышать')}
@@ -326,7 +327,7 @@ const acts = {
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) acts[b.dataset.act]?.(b); else if (e.target === sheet && e.clientY < sheet.getBoundingClientRect().top) sheet.close(); });
 document.addEventListener('submit', e => { e.preventDefault();
   if (e.target.id === 'med') submitMed(e.target);
-  if (e.target.id === 'cat-form') { const t = readTimes(e.target); if (!t.length) return $('#e-time').textContent = 'Добавьте хотя бы одно время'; save(() => { carry(S.cat.log[today()], '', S.cat.times, t); S.cat.times = t; S.cat.seconds = +$('#sec').dataset.s; }); sheet.close(); toast('Сохранено'); } });
+  if (e.target.id === 'cat-form') { const t = readTimes(e.target); if (!t.length) return $('#e-time').textContent = 'Добавьте хотя бы одно время'; save(() => { carry(S.cat.log[today()], '', S.cat.times, t); S.cat.times = t; S.cat.seconds = +$('#sec').dataset.s; S.cat.ownSeconds = true; }); sheet.close(); toast('Сохранено'); } });
 document.addEventListener('change', e => { const k = e.target.dataset?.set; if (k) save(() => k === 'cat' ? S.cat.remind = e.target.checked : S[k] = e.target.checked); });
 br.addEventListener('cancel', e => { e.preventDefault(); finishBreath(false); });
 

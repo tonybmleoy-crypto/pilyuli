@@ -1,11 +1,14 @@
 import { WORDS } from './words.js';
 import { API, VAPID_PUBLIC } from './config.js';
-import { dayItems, nearest, toMin } from './schedule.js';
+import { dayItems, nearest, toMin, stageOn, FOOD } from './schedule.js';
 
 /* ---------- state ---------- */
 const KEY = 'pilyuli-v1', ALL = [1, 2, 3, 4, 5, 6, 0], DN = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
-const FORMS = { capsule: 'Капсула', tablet: 'Таблетка', gel: 'Витамин', drops: 'Капли' };
+const FORMS = { capsule: 'Капсула', tablet: 'Таблетка', gel: 'Витамин', drops: 'Капли', powder: 'Порошок' };
+const DOSE = { capsule: '1 капсула', tablet: '1 таблетка', gel: '1 штука', drops: '10 капель', powder: '1 пакетик' }; // placeholders
 const fresh = () => ({ meds: [], log: {}, plan: {}, remind: true, repeat: true, cat: { times: ['09:00', '21:00'], log: {}, seconds: 15, remind: true }, push: false, widget: false });
+// A copy of the data as it was before the first launch of this version. The app only adds fields, this is insurance.
+try { const raw = localStorage.getItem(KEY); if (raw && !localStorage.getItem(KEY + '-before-stages')) localStorage.setItem(KEY + '-before-stages', raw); } catch {}
 let S; try { S = { ...fresh(), ...JSON.parse(localStorage.getItem(KEY)) }; } catch { S = fresh(); }
 if (!S.cat.ownSeconds && S.cat.seconds === 30) S.cat.seconds = 15; // the old default
 const params = new URLSearchParams(location.search);
@@ -66,6 +69,7 @@ function carry(box, prefix, before, after) {
 /* ---------- views ---------- */
 const word = w => `<svg class="word" viewBox="0 -4 1000 340" role="presentation"><defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1"><stop offset=".55" stop-color="#fff"/><stop offset="1" stop-color="#ffd3e2"/></linearGradient></defs><path fill="url(#wg)" d="${WORDS[w]}"/></svg>`;
 const stars = '<img class="star s1" src="img/star.webp" alt=""><img class="star s2" src="img/star.webp" alt=""><img class="star s3" src="img/star.webp" alt="">';
+const cap = s => s && s[0].toUpperCase() + s.slice(1);
 const doseText = i => i.dose ? `${i.name}, ${i.dose}` : i.name;
 
 function until(time) {
@@ -87,23 +91,31 @@ const installCard = () => standalone() ? '' : `<button class="install" data-act=
 
 function row(i, d) {
   const late = d === today() && !i.done && toMin(i.time) < nowMin();
-  const sub = i.done ? `Отмечено в ${i.done}` : late ? `<span class="late">Ещё не отмечено</span>` : esc(i.dose || (i.kind === 'cat' ? 'Ингаляция' : ''));
+  const how = i.kind === 'med' ? esc(cap([i.dose, FOOD[i.food]].filter(Boolean).join(', '))) : late ? '<span class="late">Ещё не отмечено</span>' : 'Ингаляция';
+  const sub = i.done ? `Отмечено в ${i.done}` : how;
   const name = i.kind === 'cat' ? 'Подышать с Люциком' : esc(i.name);
-  return `<li><div class="row ${i.done ? 'is-done' : ''}"><span class="time">${i.time}</span>${i.kind === 'med' ? `<img src="img/form-${i.form || 'capsule'}.webp" alt="">` : ''}
+  return `<li><div class="row ${i.done ? 'is-done' : ''}"><span class="time ${late ? 'late' : ''}">${i.time}</span>${i.kind === 'med' ? `<img src="img/form-${i.form || 'capsule'}.webp" alt="">` : ''}
     <span class="t"><b>${name}</b><span>${sub}</span></span>
-    <button class="check" data-act="check" data-kind="${i.kind}" data-day="${d}" data-key="${esc(i.key)}" data-time="${i.time}" aria-pressed="${!!i.done}" aria-label="${name}, ${i.time}">${ico('check')}</button></div></li>`;
+    <button class="check" data-act="check" data-kind="${i.kind}" data-day="${d}" data-key="${esc(i.key)}" data-time="${i.time}" aria-pressed="${!!i.done}" aria-label="${name}, ${i.time}${late ? ', время прошло' : ''}">${ico('check')}</button></div></li>`;
 }
 function schedule(m) {
   const days = m.days.length === 7 ? 'каждый день' : ALL.filter(d => m.days.includes(d)).map(d => DN[d].toLowerCase()).join(', ');
-  const end = m.end ? (m.end < today() ? ', курс закончен' : `, до ${day(m.end).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}`) : '';
-  return m.paused ? 'На паузе' : `${m.times.join(', ')}, ${days}${end}`;
+  const end = m.end ? (m.end < today() ? ', курс закончен' : `, до\u00a0${dm(m.end)}`) : '';
+  return m.paused ? 'На паузе' : `${stageOn(m, today()).times.join(', ')}${FOOD[m.food] ? `, ${FOOD[m.food]}` : ''}, ${days}${end}`;
+}
+const dm = s => day(s).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }).replace(' ', '\u00a0');
+/** One line about the next change of the dose, if there is one ahead. */
+function ahead(m) {
+  const s = m.steps?.find(x => x.from > today()); if (!s || m.paused) return '';
+  const now = stageOn(m, today()), same = s.times.join() === now.times.join();
+  return `<br><span>С ${dm(s.from)}: ${esc(s.dose)}${same ? '' : ` в ${s.times.join(', ')}`}</span>`;
 }
 
 function medsView() {
   const t = today(), list = items(t, 'med'), left = list.filter(i => !i.done), next = nearest(left, nowMin());
   const same = next ? left.filter(i => i.time === next.time) : [];
   const soon = next && toMin(next.time) - nowMin() <= 60;
-  let status = 'Добавьте первую таблетку, и я напомню о ней вовремя', button = `<button class="act" data-act="edit">Добавить</button>`;
+  let status = 'Добавьте первое лекарство, и я напомню о нём вовремя', button = `<button class="act" data-act="edit">Добавить</button>`;
   if (next) { status = esc(same.length > 2 ? `${same.length} ${plural(same.length, 'лекарство', 'лекарства', 'лекарств')} в ${next.time}` : `${same.map(doseText).join(' и ')} в ${next.time}`); button = soon ? `<button class="act" data-act="take" data-time="${next.time}">${same.length > 1 ? 'Выпила всё' : 'Выпила'}</button>` : ''; }
   else if (list.length) { status = 'На сегодня всё выпито'; button = ''; }
   else if (S.meds.length) { status = 'Сегодня пить ничего не нужно'; button = ''; }
@@ -114,8 +126,8 @@ function medsView() {
     `<section class="card" id="day"><h2>${d === t ? 'Сегодня' : fmt(d, { day: 'numeric', month: 'long' })}</h2><p class="sub">${rows.length ? `${rows.filter(i => i.done).length} из ${rows.length} выпито` : 'Приёмов нет'}</p>
       <div class="week">${week.map(x => { const s = score(x, 'med'); return `<button data-act="day" data-day="${x}" aria-pressed="${x === d}" class="${s.full ? 'full' : s.n ? 'part' : ''}" aria-label="${fmt(x, { weekday: 'long', day: 'numeric', month: 'long' })}, ${s.n} из ${s.of}">${DN[day(x).getDay()]}<b>${day(x).getDate()}</b><i></i></button>`; }).join('')}</div>
       ${rows.length ? `<ul class="rows">${rows.map(i => row(i, d)).join('')}</ul>` : ''}</section>
-    <section class="card"><h2>Все таблетки</h2><p class="sub">${S.meds.length ? 'Нажмите, чтобы изменить' : 'Список пока пуст'}</p>
-      ${S.meds.length ? `<ul class="rows">${S.meds.map(m => `<li><button class="row" data-act="edit" data-id="${m.id}"><img src="img/form-${m.form}.webp" alt=""><span class="t"><b>${esc(doseText(m))}</b><span>${schedule(m)}</span>${m.note ? `<br><span>${esc(m.note)}</span>` : ''}</span>${ico('next')}</button></li>`).join('')}</ul>`
+    <section class="card"><h2>Все лекарства</h2><p class="sub">${S.meds.length ? 'Нажмите, чтобы изменить' : 'Список пока пуст'}</p>
+      ${S.meds.length ? `<ul class="rows">${S.meds.map(m => `<li><button class="row" data-act="edit" data-id="${m.id}"><img src="img/form-${m.form}.webp" alt=""><span class="t"><b>${esc(doseText({ name: m.name, dose: stageOn(m, today()).dose }))}</b><span>${schedule(m)}</span>${ahead(m)}${m.note ? `<br><span>${esc(m.note)}</span>` : ''}</span>${ico('next')}</button></li>`).join('')}</ul>`
       : `<div class="empty"><img src="img/form-capsule.webp" alt="">Здесь будут названия, дозы и время приёма</div>`}</section>`;
 }
 
@@ -158,33 +170,56 @@ function open(title, body) {
   if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0;
 }
 const timeBox = t => `<span class="timebox"><input type="time" name="time" value="${t}" required aria-label="Время"><button type="button" data-act="time-del" aria-label="Убрать время">${ico('close')}</button></span>`;
-const timesField = (list, label) => `<fieldset><legend>${label}</legend><div class="times">${list.map(timeBox).join('')}<button type="button" class="ghost" data-act="time-add">${ico('plus')}Ещё время</button></div><p class="err" id="e-time" role="alert"></p></fieldset>`;
+const timesField = (list, label, k = '') => `<fieldset><legend>${label}</legend><div class="times">${list.map(timeBox).join('')}<button type="button" class="ghost" data-act="time-add">${ico('plus')}Ещё время</button></div><p class="err" id="e-time${k}" role="alert"></p></fieldset>`;
 const readTimes = f => [...new Set([...f.querySelectorAll('[name=time]')].map(i => i.value).filter(Boolean))].sort();
+
+/* A course is a list of stages; the first one is stored in the medicine itself, the rest in `steps`. */
+let phaseId = 0;
+function phase(p, first, form) {
+  const k = ++phaseId;
+  return `<section class="phase" data-k="${k}"><div class="phase-head"><h3>Этап <span class="num"></span></h3>${first ? '' : `<button type="button" class="drop" data-act="phase-del">Убрать этап</button>`}</div>
+    ${first ? '' : `<div class="field"><label for="f-from${k}">С какого дня</label><input class="in" type="date" id="f-from${k}" name="from" value="${p.from}" aria-describedby="e-from${k}"><p class="err" id="e-from${k}" role="alert"></p></div>`}
+    <div class="field"><label for="f-dose${k}">Сколько за раз</label><input class="in" id="f-dose${k}" name="dose" maxlength="40" autocomplete="off" placeholder="${DOSE[form]}" value="${esc(p.dose)}" aria-describedby="e-dose${k}"><p class="err" id="e-dose${k}" role="alert"></p></div>
+    ${timesField(p.times, 'Когда', k)}</section>`;
+}
+const phases = () => [...sheet.querySelectorAll('.phase')];
+const numberPhases = () => phases().forEach((p, i, all) => { p.querySelector('.num').textContent = i + 1; p.querySelector('.phase-head').hidden = all.length < 2; });
+function monthLater(s) { const a = day(s), b = new Date(a.getFullYear(), a.getMonth() + 1, 1, 12), last = new Date(b.getFullYear(), b.getMonth() + 1, 0).getDate(); b.setDate(Math.min(a.getDate(), last)); return iso(b); }
 
 function editSheet(id) {
   const m = S.meds.find(x => x.id === id) || { form: 'capsule', times: ['09:00'], days: ALL };
-  open(id ? 'Изменить' : 'Новая таблетка', `<form class="body" id="med" data-id="${id || ''}" novalidate>
+  open(id ? 'Изменить' : 'Новое лекарство', `<form class="body" id="med" data-id="${id || ''}" novalidate>
     <div class="field"><label for="f-name">Название</label><input class="in" id="f-name" name="name" maxlength="80" autocomplete="off" placeholder="Например, магний" value="${esc(m.name)}" aria-describedby="e-name"><p class="err" id="e-name" role="alert"></p></div>
     <fieldset><legend>Вид</legend><div class="forms">${Object.entries(FORMS).map(([k, v]) => `<label><input type="radio" name="form" value="${k}" ${m.form === k ? 'checked' : ''}><span><img src="img/form-${k}.webp" alt="">${v}</span></label>`).join('')}</div></fieldset>
-    <div class="field"><label for="f-dose">Сколько за раз</label><input class="in" id="f-dose" name="dose" maxlength="40" autocomplete="off" placeholder="1 таблетка" value="${esc(m.dose)}"></div>
-    ${timesField(m.times, 'Когда')}
-    <fieldset><legend>По каким дням</legend><div class="days">${ALL.map(d => `<label><input type="checkbox" name="day" value="${d}" ${m.days.includes(d) ? 'checked' : ''}><span>${DN[d]}</span></label>`).join('')}</div><p class="err" id="e-day" role="alert"></p></fieldset>
+    <fieldset><legend>Как принимать</legend><div class="food">${Object.entries({ '': 'Не важно', before: 'До еды', with: 'Во время', after: 'После еды' }).map(([k, v]) => `<label><input type="radio" name="food" value="${k}" ${(m.food || '') === k ? 'checked' : ''}><span>${v}</span></label>`).join('')}</div></fieldset>
     <div class="two"><div class="field"><label for="f-start">Начало</label><input class="in" type="date" id="f-start" name="start" value="${m.start || today()}"></div>
-    <div class="field"><label for="f-end">Конец курса</label><input class="in" type="date" id="f-end" name="end" value="${m.end || ''}" aria-describedby="e-end"></div></div><p class="err" id="e-end" role="alert"></p>
-    <div class="field"><label for="f-note">Заметка</label><input class="in" id="f-note" name="note" maxlength="140" autocomplete="off" placeholder="После еды, запить водой" value="${esc(m.note)}"></div>
+    <div class="field"><label for="f-end">Конец курса</label><input class="in" type="date" id="f-end" name="end" value="${m.end || ''}" aria-describedby="e-end"></div><p class="err" id="e-end" role="alert"></p></div>
+    ${phase(m, true, m.form)}${(m.steps || []).map(s => phase(s, false, m.form)).join('')}
+    <div class="add-phase"><button type="button" class="ghost" data-act="phase-add">${ico('plus')}Добавить этап курса</button><p>Если потом изменится доза или время</p></div>
+    <fieldset><legend>По каким дням</legend><div class="days">${ALL.map(d => `<label><input type="checkbox" name="day" value="${d}" ${m.days.includes(d) ? 'checked' : ''}><span>${DN[d]}</span></label>`).join('')}</div><p class="err" id="e-day" role="alert"></p></fieldset>
+    <div class="field"><label for="f-note">Заметка</label><input class="in" id="f-note" name="note" maxlength="140" autocomplete="off" placeholder="Запить водой" value="${esc(m.note)}"></div>
     ${id ? `<label class="switch"><span>Пауза<small>Не показывать и не напоминать</small></span><input type="checkbox" name="paused" ${m.paused ? 'checked' : ''}></label>` : ''}
-    <div><button class="primary">${id ? 'Сохранить' : 'Добавить'}</button>${id ? `<button type="button" class="danger" data-act="delete" data-id="${id}">Удалить таблетку</button>` : ''}</div></form>`);
+    <div><button class="primary">${id ? 'Сохранить' : 'Добавить'}</button>${id ? `<button type="button" class="danger" data-act="delete" data-id="${id}">Удалить лекарство</button>` : ''}</div></form>`);
+  numberPhases();
 }
 function submitMed(f) {
-  const d = new FormData(f), times = readTimes(f), days = d.getAll('day').map(Number), name = d.get('name').trim();
+  const d = new FormData(f), days = d.getAll('day').map(Number), name = d.get('name').trim();
   const bad = (sel, msg) => { $(sel).textContent = msg; return !!msg; };
-  const e = [[bad('#e-name', name ? '' : 'Напишите название'), '#f-name'], [bad('#e-time', times.length ? '' : 'Добавьте хотя бы одно время'), '[data-act=time-add]'],
-    [bad('#e-day', days.length ? '' : 'Выберите хотя бы один день'), '[name=day]'], [bad('#e-end', d.get('end') && d.get('end') < d.get('start') ? 'Конец курса раньше начала' : ''), '#f-end']];
+  const start = d.get('start') || today(), end = d.get('end') || '';
+  const list = phases().map(p => ({ k: p.dataset.k, from: p.querySelector('[name=from]')?.value, dose: p.querySelector('[name=dose]').value.trim(), times: readTimes(p) }));
+  const e = [[bad('#e-name', name ? '' : 'Напишите название'), '#f-name'], [bad('#e-end', end && end < start ? 'Конец курса раньше начала' : ''), '#f-end']];
+  list.forEach((p, i) => {
+    if (i) e.push([bad(`#e-from${p.k}`, !p.from ? 'Выберите, с какого дня начинается этап' : p.from <= (i > 1 ? list[i - 1].from : start) ? 'Этап должен начаться позже предыдущего' : end && p.from > end ? 'Этап начинается после конца курса' : ''), `#f-from${p.k}`]);
+    e.push([bad(`#e-dose${p.k}`, list.length > 1 && !p.dose ? 'Напишите, сколько принимать на этом этапе' : ''), `#f-dose${p.k}`]);
+    e.push([bad(`#e-time${p.k}`, p.times.length ? '' : 'Добавьте хотя бы одно время'), `.phase[data-k="${p.k}"] [data-act=time-add]`]);
+  });
+  e.push([bad('#e-day', days.length ? '' : 'Выберите хотя бы один день'), '[name=day]']);
+  const [{ dose, times }, ...rest] = list, steps = rest.map(({ k, ...s }) => s);
   $('#f-name').setAttribute('aria-invalid', !name);
   const first = e.find(x => x[0]); if (first) return sheet.querySelector(first[1]).focus();
   const id = f.dataset.id || uid();
-  const m = { id, name, form: d.get('form'), dose: d.get('dose').trim(), times, days, start: d.get('start') || today(), end: d.get('end') || '', note: d.get('note').trim(), paused: !!d.get('paused') };
-  save(() => { const i = S.meds.findIndex(x => x.id === id); if (i < 0) return S.meds.push(m); carry(S.log[today()], id + '|', S.meds[i].times, times); S.meds[i] = m; });
+  const m = { id, name, form: d.get('form'), food: d.get('food') || '', dose, times, steps, days, start, end, note: d.get('note').trim(), paused: !!d.get('paused') };
+  save(() => { const i = S.meds.findIndex(x => x.id === id); if (i < 0) return S.meds.push(m); carry(S.log[today()], id + '|', stageOn(S.meds[i], today()).times, stageOn(m, today()).times); S.meds[i] = { ...S.meds[i], ...m }; });
   sheet.close(); toast(f.dataset.id ? 'Сохранено' : `${name}: добавлено`);
   navigator.storage?.persist?.();
 }
@@ -204,7 +239,7 @@ const canPush = () => 'serviceWorker' in navigator && 'PushManager' in window &&
 
 function installSheet() {
   open('На экран «Домой»', `<div class="body"><ol class="steps"><li><span>Откройте эту страницу в Safari.</span></li><li><span>Нажмите «Поделиться». Если кнопки не видно, она внутри меню рядом с адресом.</span></li><li><span>Нажмите «Показать больше», затем «Добавить на экран “Домой”» и «Добавить».</span></li><li><span>Откройте приложение с новой иконки и включите напоминания.</span></li></ol>
-    <p class="note">Добавляйте таблетки уже там: у Safari и у приложения на экране «Домой» отдельные списки.</p></div>`);
+    <p class="note">Добавляйте лекарства уже там: у Safari и у приложения на экране «Домой» отдельные списки.</p></div>`);
 }
 function remindersSheet() {
   const on = S.push && permission() === 'granted';
@@ -212,9 +247,9 @@ function remindersSheet() {
   if (!API) main = `<p class="note">Сервер пушей ещё не подключён. Список, отметки и трекер уже работают.</p>`;
   else if (!canPush()) main = `<p class="note">${standalone() ? 'Этот телефон не поддерживает пуши для веб-приложений. Нужна iOS 16.4 или новее.' : 'На iPhone пуши работают только из приложения на экране «Домой».'}</p>${standalone() ? '' : '<button class="primary" data-act="install">Как поставить</button>'}`;
   else if (permission() === 'denied') main = `<p class="note">Уведомления запрещены. Откройте «Настройки», «Уведомления», «Пилюли» и разрешите их.</p>`;
-  else main = on ? '' : `<p>Приложение пришлёт пуш, даже когда оно закрыто. Для этого расписание, названия таблеток и отметки за последние дни хранятся на сервере.</p><button class="primary" data-act="push-on">Включить пуши</button>`;
+  else main = on ? '' : `<p>Приложение пришлёт пуш, даже когда оно закрыто. Для этого расписание, названия лекарств и отметки за последние дни хранятся на сервере.</p><button class="primary" data-act="push-on">Включить пуши</button>`;
   open('Напоминания', `<div class="body">${main}${on ? `<div>
-    <label class="switch"><span>Таблетки</span><input type="checkbox" data-set="remind" ${S.remind ? 'checked' : ''}></label>
+    <label class="switch"><span>Лекарства</span><input type="checkbox" data-set="remind" ${S.remind ? 'checked' : ''}></label>
     <label class="switch"><span>Ингаляции Люцика</span><input type="checkbox" data-set="cat" ${S.cat.remind ? 'checked' : ''}></label>
     <label class="switch"><span>Напомнить ещё раз<small>Через 15 минут, если не отмечено</small></span><input type="checkbox" data-set="repeat" ${S.repeat ? 'checked' : ''}></label></div>
     <button class="primary" data-act="push-test">Прислать пробный пуш</button><button class="danger" data-act="push-off">Выключить пуши</button>` : ''}</div>`);
@@ -306,7 +341,11 @@ const acts = {
     save(() => { S.log[t] ||= {}; for (const k of keys) S.log[t][k] = hhmm(); }); toast('Отмечено', () => save(() => keys.forEach(k => delete S.log[t][k]))); },
   edit: b => editSheet(b.dataset.id), close: () => sheet.close(), install: installSheet, reminders: remindersSheet, widget: widgetSheet, 'cat-settings': catSheet,
   delete: b => { const i = S.meds.findIndex(m => m.id === b.dataset.id), m = S.meds[i]; save(() => S.meds.splice(i, 1)); sheet.close(); toast(`${m.name}: удалено`, () => save(() => S.meds.splice(i, 0, m))); },
-  'time-add': b => { const all = [...b.parentNode.querySelectorAll('input')]; b.insertAdjacentHTML('beforebegin', timeBox(all.some(i => i.value === '21:00') ? '14:00' : '21:00')); $('#e-time').textContent = ''; },
+  'time-add': b => { const all = [...b.parentNode.querySelectorAll('input')]; b.insertAdjacentHTML('beforebegin', timeBox(all.some(i => i.value === '21:00') ? '14:00' : '21:00')); b.closest('fieldset').querySelector('.err').textContent = ''; },
+  'phase-add': b => { const all = phases(), last = all.at(-1), form = sheet.querySelector('[name=form]:checked').value;
+    last.insertAdjacentHTML('afterend', phase({ from: monthLater(last.querySelector('[name=from]')?.value || $('#f-start').value || today()), dose: '', times: readTimes(last) }, false, form));
+    numberPhases(); const p = phases().at(-1); p.scrollIntoView({ block: 'start' }); p.querySelector('[name=dose]').focus({ preventScroll: true }); },
+  'phase-del': b => { b.closest('.phase').remove(); numberPhases(); $('[data-act=phase-add]').focus(); },
   'time-del': b => b.parentNode.remove(),
   sec: b => { const o = $('#sec'), i = Math.max(0, Math.min(SEC.length - 1, SEC.indexOf(+o.dataset.s) + +b.dataset.n)); o.dataset.s = SEC[i]; o.textContent = secText(SEC[i]); },
   month: b => { const d = day(month); d.setMonth(d.getMonth() + +b.dataset.n); month = iso(d); render(); $(`[data-act=month][data-n="${b.dataset.n}"]`).focus({ preventScroll: true }); },
@@ -328,7 +367,9 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-act]
 document.addEventListener('submit', e => { e.preventDefault();
   if (e.target.id === 'med') submitMed(e.target);
   if (e.target.id === 'cat-form') { const t = readTimes(e.target); if (!t.length) return $('#e-time').textContent = 'Добавьте хотя бы одно время'; save(() => { carry(S.cat.log[today()], '', S.cat.times, t); S.cat.times = t; S.cat.seconds = +$('#sec').dataset.s; S.cat.ownSeconds = true; }); sheet.close(); toast('Сохранено'); } });
-document.addEventListener('change', e => { const k = e.target.dataset?.set; if (k) save(() => k === 'cat' ? S.cat.remind = e.target.checked : S[k] = e.target.checked); });
+document.addEventListener('input', e => { const x = e.target.closest?.('.field, fieldset')?.querySelector('.err') || (e.target.name === 'end' || e.target.name === 'start' ? $('#e-end') : null); if (x) x.textContent = ''; e.target.removeAttribute?.('aria-invalid'); });
+document.addEventListener('change', e => { if (e.target.name === 'form') sheet.querySelectorAll('[name=dose]').forEach(i => i.placeholder = DOSE[e.target.value]);
+  const k = e.target.dataset?.set; if (k) save(() => k === 'cat' ? S.cat.remind = e.target.checked : S[k] = e.target.checked); });
 br.addEventListener('cancel', e => { e.preventDefault(); finishBreath(false); });
 
 let lastTick = '';

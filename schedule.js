@@ -11,13 +11,18 @@ export const toMin = t => +t.slice(0, 2) * 60 + +t.slice(3, 5);
 export const isActive = (m, date, dow) =>
   !m.paused && (!m.start || date >= m.start) && (!m.end || date <= m.end) && m.days.includes(dow);
 
+/** Dose and times valid on a date. A course may change them: `steps` is sorted by `from`, the medicine itself is the first stage. */
+export const stageOn = (m, date) => (m.steps || []).reduce((a, s) => s.from <= date ? s : a, m);
+export const FOOD = { before: 'до\u00a0еды', with: 'во\u00a0время\u00a0еды', after: 'после\u00a0еды' };
+
 /** Every planned item of a day with its done flag. */
 export function dayItems(state, date, dow) {
   const taken = state.log?.[date] || {};
   const out = [];
   for (const m of state.meds || []) {
     if (!isActive(m, date, dow)) continue;
-    for (const t of m.times) out.push({ kind: 'med', key: `${m.id}|${t}`, time: t, name: m.name, dose: m.dose || '', done: !!taken[`${m.id}|${t}`] });
+    const { times, dose } = stageOn(m, date);
+    for (const t of times) out.push({ kind: 'med', key: `${m.id}|${t}`, time: t, name: m.name, dose: dose || '', food: m.food || '', done: !!taken[`${m.id}|${t}`] });
   }
   const done = state.cat?.log?.[date] || {};
   for (const t of state.cat?.times || []) out.push({ kind: 'cat', key: `cat|${t}`, time: t, done: !!done[t] });
@@ -55,7 +60,7 @@ function message(items, wave) {
   if (items[0].kind === 'cat') return {
     title: wave ? 'Люцик всё ещё ждёт' : 'Пора подышать с Люциком', body: `Ингаляция в ${items[0].time}`, url: './?tab=cat',
   };
-  const list = items.map(i => i.dose ? `${i.name}, ${i.dose}` : i.name).join('; ');
+  const list = items.map(i => [i.name, i.dose, FOOD[i.food]].filter(Boolean).join(', ')).join('; ');
   return { title: wave ? `Ещё не отмечено: ${items[0].time}` : `Пора принять: ${items[0].time}`, body: list, url: './?tab=meds' };
 }
 

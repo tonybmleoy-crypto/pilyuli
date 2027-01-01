@@ -122,16 +122,29 @@ function nextDose(t, list, same, soon) {
     return shell(`<div class="rest"><div><p class="big">${list.length ? 'На сегодня всё выпито' : 'Сегодня пить ничего не нужно'}</p>${d ? `<p class="how">${d === shift(t, 1) ? 'Завтра' : cap(dm(d))} в ${at[0].time}: ${esc(at.map(i => i.name).join(', '))}</p>` : ''}</div><img src="img/buddy.webp" alt=""></div>`);
   }
   const d = toMin(same[0].time) - nowMin(), h = Math.floor(Math.abs(d) / 60), m = Math.abs(d) % 60, gap = [h && `${h}\u00a0ч`, m && `${m}\u00a0мин`].filter(Boolean).join(' ');
-  const one = same.length === 1, facts = i => `<p class="how"><span>${esc(i.dose || FORMS[i.form])}</span>${i.food ? `<span class="food-tag">${cap(FOOD[i.food])}</span>` : ''}</p>`;
+  const i = same[0], more = same.length - 1, facts = i => `<p class="how"><span>${esc(i.dose || FORMS[i.form])}</span>${i.food ? `<span class="food-tag">${cap(FOOD[i.food])}</span>` : ''}</p>`;
   return shell(`<p class="when">${!d ? `Сейчас, в ${same[0].time}` : d > 0 ? `В ${same[0].time}, через ${gap}` : `В ${same[0].time}, ${gap} назад`}</p>
-    <ul class="doses ${one ? 'one' : ''}">${same.map(i => `<li><img src="img/form-${i.form || 'capsule'}.webp" alt=""><div><p class="big">${esc(i.name)}</p>${facts(i)}</div>${one ? '' : check(i, t, i.name)}</li>`).join('')}</ul>
-    <button class="act ${soon ? '' : 'early'}" data-act="take" data-time="${same[0].time}">${!soon ? 'Отметить заранее' : one ? 'Выпила' : 'Выпила всё'}</button>`);
+    <div class="doses"><img src="img/form-${i.form || 'capsule'}.webp" alt=""><div><p class="big">${esc(i.name)}</p>${facts(i)}</div></div>
+    <div class="pair"><button class="act ${soon ? '' : 'early'}" data-act="take" data-time="${i.time}" data-key="${esc(i.key)}">${soon ? 'Выпила' : 'Отметить заранее'}</button>${more ? `<button class="act more" data-act="slot" data-time="${i.time}" aria-label="Ещё ${more} в ${i.time}, показать все">Ещё ${more}</button>` : ''}</div>`);
+}
+
+/* Everything for one time, in the order of taking. */
+const ORDER = ['before', 'with', '', 'after']; // what goes before the meal is taken first
+const byFood = (a, b) => ORDER.indexOf(a.food || '') - ORDER.indexOf(b.food || '');
+let slot = null; // time shown in the sheet
+function slotSheet(time) {
+  const t = today(), all = items(t, 'med').filter(i => i.time === time).sort(byFood), left = all.filter(i => !i.done).length;
+  const names = { before: 'До еды', with: 'Во время еды', '': 'Когда удобно', after: 'После еды' }, groups = ORDER.map(f => [f, all.filter(i => (i.food || '') === f)]).filter(g => g[1].length);
+  const top = slot === time && sheet.open ? sheet.scrollTop : 0;
+  open(`Приём в ${time}`, `<div class="body slot"><p class="sub">${left ? `Осталось ${left} из ${all.length}` : 'Всё выпито'}</p>
+    ${groups.map(([f, l]) => `<div>${groups.length > 1 || f ? `<h3 class="group">${names[f]}</h3>` : ''}<ul class="rows">${l.map(i => `<li><div class="row ${i.done ? 'is-done' : ''}"><img src="img/form-${i.form || 'capsule'}.webp" alt=""><span class="t"><b>${esc(i.name)}</b><span>${i.done ? `Отмечено в ${i.done}` : esc(i.dose || FORMS[i.form])}</span></span>${check(i, t, i.name)}</div></li>`).join('')}</ul></div>`).join('')}
+    <div class="foot">${left ? `<button class="primary" data-act="take" data-time="${time}">Выпила всё</button>` : '<button class="primary" data-act="close">Готово</button>'}</div></div>`);
+  slot = time; sheet.scrollTop = top;
 }
 
 function medsView() {
   const t = today(), list = items(t, 'med'), left = list.filter(i => !i.done), next = nearest(left, nowMin());
-  const order = ['before', 'with', '', 'after']; // what goes before the meal is taken first
-  const same = next ? left.filter(i => i.time === next.time).sort((a, b) => order.indexOf(a.food || '') - order.indexOf(b.food || '')) : [];
+  const same = next ? left.filter(i => i.time === next.time).sort(byFood) : [];
   const soon = next && toMin(next.time) - nowMin() <= 60;
   // The next dose lives in the summary only; the list holds the rest of the day, what needs attention first.
   const rest = left.filter(i => !same.includes(i)), now = nowMin(), done = list.length - left.length;
@@ -186,6 +199,7 @@ function render() {
 /* ---------- sheets ---------- */
 const sheet = $('#sheet');
 function open(title, body) {
+  slot = null;
   sheet.innerHTML = `<header><h2 id="sheet-title" tabindex="-1" autofocus>${title}</h2><button class="icon" data-act="close" aria-label="Закрыть">${ico('close')}</button></header>${body}`;
   if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0;
 }
@@ -338,12 +352,14 @@ function toast(text, back) {
 
 /* ---------- events ---------- */
 const acts = {
-  tab: b => { tab = b.dataset.tab; picked = month = null; render(); scrollTo(0, 0); },
+  tab: b => { tab = b.dataset.tab; picked = month = null; render(); $('#scroll').scrollTop = 0; },
   day: b => { picked = picked === b.dataset.day ? null : b.dataset.day; render(); $(`[data-act=day][data-day="${b.dataset.day}"]`)?.focus({ preventScroll: true }); },
   check: b => { const { kind, day: d, key, time } = b.dataset;
     save(() => { const box = kind === 'med' ? S.log : S.cat.log, k = kind === 'med' ? key : time; box[d] ||= {}; box[d][k] ? delete box[d][k] : box[d][k] = d === today() ? hhmm() : time; });
-    $(`.check[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); },
-  take: b => { const t = today(), keys = items(t, 'med').filter(i => !i.done && i.time === b.dataset.time).map(i => i.key);
+    if (slot && sheet.open) slotSheet(slot);
+    (sheet.open ? sheet : document).querySelector(`.check[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); },
+  slot: b => slotSheet(b.dataset.time),
+  take: b => { const t = today(), keys = items(t, 'med').filter(i => !i.done && (b.dataset.key ? i.key === b.dataset.key : i.time === b.dataset.time)).map(i => i.key); if (sheet.open) sheet.close();
     save(() => { S.log[t] ||= {}; for (const k of keys) S.log[t][k] = hhmm(); }); toast('Отмечено', () => save(() => keys.forEach(k => delete S.log[t][k]))); },
   edit: b => editSheet(b.dataset.id), close: () => sheet.close(), install: installSheet, settings: settingsSheet, reminders: remindersSheet, widget: widgetSheet, 'cat-settings': catSheet,
   delete: b => { const i = S.meds.findIndex(m => m.id === b.dataset.id), m = S.meds[i]; save(() => S.meds.splice(i, 1)); sheet.close(); toast(`${m.name}: удалено`, () => save(() => S.meds.splice(i, 0, m))); },
@@ -376,13 +392,23 @@ document.addEventListener('input', e => { const x = e.target.closest?.('.field, 
 document.addEventListener('change', e => { if (e.target.name === 'form') sheet.querySelectorAll('[name=dose]').forEach(i => i.placeholder = DOSE[e.target.value]);
   const k = e.target.dataset?.set; if (k) save(() => k === 'lucik' ? S.cat.off = !e.target.checked : k === 'cat' ? S.cat.remind = e.target.checked : S[k] = e.target.checked); });
 
+// iOS pans the page to show a focused field and may forget to pan it back.
+const settle = () => setTimeout(() => { if (!document.activeElement?.matches('input')) scrollTo(0, 0); }, 60);
+document.addEventListener('focusout', settle); sheet.addEventListener('close', settle); window.visualViewport?.addEventListener('resize', settle);
+
 let lastTick = '';
 const refresh = () => { const k = today() + hhmm(); if (k !== lastTick && !document.hidden) { lastTick = k; if (!document.activeElement?.closest('main')) render(); } };
 setInterval(refresh, 5000);
 document.addEventListener('visibilitychange', () => { if (document.hidden) return; lastTick = ''; picked = null; refresh(); if (S.push || localStorage.getItem('pilyuli-dirty')) sync().catch(() => {}); });
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(console.error);
-  navigator.serviceWorker.addEventListener('message', e => { if (e.data?.tab) { tab = e.data.tab; picked = null; render(); scrollTo(0, 0); } });
+  navigator.serviceWorker.addEventListener('message', e => { if (e.data?.tab) { tab = e.data.tab; picked = null; render(); $('#scroll').scrollTop = 0; } });
+  // A new version has taken over: show it at once if nothing is in progress, otherwise on the next return to the app.
+  let had = !!navigator.serviceWorker.controller, fresh = false, touched = false;
+  const reload = () => { if (fresh && !sheet.open) location.reload(); };
+  addEventListener('pointerdown', () => touched = true, { once: true });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had) return had = true; fresh = true; if (!touched) reload(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) return; reload(); navigator.serviceWorker.getRegistration().then(r => r?.update()).catch(() => {}); });
 }
 if (params.has('tab')) history.replaceState(null, '', './');
 render(); sync().catch(() => {});

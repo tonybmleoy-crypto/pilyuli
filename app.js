@@ -85,9 +85,11 @@ function hero({ title, w, img, cls = '', alt, next, status, button }) {
     <div class="stage">${stars}<img class="who ${cls}" src="img/${img}.webp" alt="${alt}" width="900" height="900"></div>
     ${word(w)}<p class="status">${status}</p>${button || ''}</section>`;
 }
-const chip = (img, t, s, act) => `<button class="chip" data-act="${act}"><img src="img/${img}.webp" alt=""><span><b>${t}</b><span>${s}</span></span></button>`;
 const pushLabel = () => S.push && permission() === 'granted' ? 'Включены' : 'Выключены';
-const settingsChip = () => chip('lucik-sleep', 'Настройки', S.cat.off ? 'Люцик скрыт' : 'Раздел с Люциком', 'settings');
+const setRow = (icon, t, s, act) => `<li><button class="row" data-act="${act}"><span class="ic">${ico(icon)}</span><span class="t"><b>${t}</b><span>${s}</span></span>${ico('next')}</button></li>`;
+/** Set up once and rarely touched, so it stays at the very bottom of both tabs. */
+const settingsCard = () => `<section class="card" id="settings"><h2>Настройки</h2><ul class="rows">${setRow('bell', 'Напоминания', pushLabel(), 'reminders')}${setRow('widget', 'Виджет', 'На главный экран', 'widget')}
+    <li><label class="row"><span class="ic">${ico('cat')}</span><span class="t"><b>Раздел с Люциком</b><span>${S.cat.off ? 'Скрыт, расписание и отметки сохранены' : 'Вкладка и\u00a0напоминания'}</span></span><span class="switch"><input type="checkbox" data-set="lucik" ${S.cat.off ? '' : 'checked'}></span></label></li></ul></section>`;
 const installCard = () => standalone() ? '' : `<button class="install" data-act="install"><img src="icons/icon-192.png" alt=""><span><b>Поставить на экран «Домой»</b><span>Без этого пуши на iPhone не придут</span></span>${ico('next')}</button>`;
 
 function row(i, d) {
@@ -123,13 +125,13 @@ function medsView() {
   const d = picked || t, rows = items(d, 'med'), sc = score(t, 'med');
   const week = Array.from({ length: 7 }, (_, i) => shift(t, i - 6));
   return hero({ title: 'Пилюли', w: 'ПИЛЮЛИ', img: 'buddy', alt: 'Робот-капсула', next, status, button }) +
-    `<div class="chips">${chip('star', 'Сегодня', sc.of ? `${sc.n} из ${sc.of} выпито` : 'Приёмов нет', 'goto-today')}${chip('form-drops', 'Напоминания', pushLabel(), 'reminders')}${chip('buddy', 'Виджет', 'На главный экран', 'widget')}${settingsChip()}</div>` + installCard() +
+    installCard() +
     `<section class="card" id="day"><h2>${d === t ? 'Сегодня' : fmt(d, { day: 'numeric', month: 'long' })}</h2><p class="sub">${rows.length ? `${rows.filter(i => i.done).length} из ${rows.length} выпито` : 'Приёмов нет'}</p>
       <div class="week">${week.map(x => { const s = score(x, 'med'); return `<button data-act="day" data-day="${x}" aria-pressed="${x === d}" class="${s.full ? 'full' : s.n ? 'part' : ''}" aria-label="${fmt(x, { weekday: 'long', day: 'numeric', month: 'long' })}, ${s.n} из ${s.of}">${DN[day(x).getDay()]}<b>${day(x).getDate()}</b><i></i></button>`; }).join('')}</div>
       ${rows.length ? `<ul class="rows">${rows.map(i => row(i, d)).join('')}</ul>` : ''}</section>
     <section class="card"><h2>Все лекарства</h2><p class="sub">${S.meds.length ? 'Нажмите, чтобы изменить' : 'Список пока пуст'}</p>
       ${S.meds.length ? `<ul class="rows">${S.meds.map(m => `<li><button class="row" data-act="edit" data-id="${m.id}"><img src="img/form-${m.form}.webp" alt=""><span class="t"><b>${esc(doseText({ name: m.name, dose: stageOn(m, today()).dose }))}</b><span>${schedule(m)}</span>${ahead(m)}${m.note ? `<br><span>${esc(m.note)}</span>` : ''}</span>${ico('next')}</button></li>`).join('')}</ul>`
-      : `<div class="empty"><img src="img/form-capsule.webp" alt="">Здесь будут названия, дозы и время приёма</div>`}</section>`;
+      : `<div class="empty"><img src="img/form-capsule.webp" alt="">Здесь будут названия, дозы и время приёма</div>`}</section>` + settingsCard();
 }
 
 const extras = d => Object.entries(S.cat.log[d] || {}).filter(([k]) => k[0] === 'x');
@@ -146,19 +148,17 @@ function catView() {
   }).join('');
   const ex = extras(t);
   return hero({ title: 'Подышать с Люциком', w: 'ЛЮЦИК', img: next ? (soon ? 'lucik-mask' : 'lucik') : list.length ? 'lucik-sleep' : 'lucik', cls: 'cat', alt: 'Люцик', next, status, button }) +
-    `<div class="chips">${chip('star', 'Серия', n ? `${n} ${plural(n, 'день', 'дня', 'дней')} подряд` : 'Начнётся сегодня', 'goto-cal')}${chip('lucik-mask', 'Расписание', S.cat.times.join(', ') || 'Не выбрано', 'cat-settings')}${chip('form-drops', 'Напоминания', pushLabel(), 'reminders')}${settingsChip()}</div>` + installCard() +
-    `<section class="card" id="day"><h2>Сегодня</h2><p class="sub">${list.length ? `${list.filter(i => i.done).length} из ${list.length} ${plural(list.length, 'ингаляции', 'ингаляций', 'ингаляций')}` : 'Ингаляций нет'}</p>
+    installCard() +
+    `<section class="card" id="day"><div class="head"><h2>Сегодня</h2><button class="link" data-act="cat-settings">Расписание</button></div><p class="sub">${list.length ? `${list.filter(i => i.done).length} из ${list.length} ${plural(list.length, 'ингаляции', 'ингаляций', 'ингаляций')}` : 'Ингаляций нет'}</p>
       <ul class="rows">${list.map(i => row(i, t)).join('')}${ex.map(([k, v]) => `<li><div class="row is-done"><span class="time">${v}</span><span class="t"><b>Дополнительная ингаляция</b></span><button class="icon" data-act="drop-extra" data-key="${k}" aria-label="Убрать ингаляцию в ${v}">${ico('close')}</button></div></li>`).join('')}</ul></section>
-    <section class="card" id="cal"><h2>Как дышит Люцик</h2><p class="sub">Звезда за день без пропусков</p>
+    <section class="card" id="cal"><h2>Как дышит Люцик</h2><p class="sub">${n ? `${n} ${plural(n, 'день', 'дня', 'дней')} подряд без пропусков` : 'Звезда за день без пропусков'}</p>
       <div class="month"><button class="icon" data-act="month" data-n="-1" aria-label="Предыдущий месяц">${ico('prev')}</button><b>${fmt(month, { month: 'long', year: 'numeric' }).replace(' г.', '')}</b><button class="icon" data-act="month" data-n="1" aria-label="Следующий месяц" ${month.slice(0, 7) >= t.slice(0, 7) ? 'disabled' : ''}>${ico('next')}</button></div>
-      <div class="cal">${ALL.map(d => `<small>${DN[d]}</small>`).join('')}${'<span></span>'.repeat(pad)}${cells}</div></section>`;
+      <div class="cal">${ALL.map(d => `<small>${DN[d]}</small>`).join('')}${'<span></span>'.repeat(pad)}${cells}</div></section>` + settingsCard();
 }
 function render() {
   if (S.cat.off) tab = 'meds';
   $('.dock').classList.toggle('solo', !!S.cat.off);
-  const chips = $('.chips')?.scrollLeft;
   $('#app').innerHTML = tab === 'cat' ? catView() : medsView();
-  if (chips) $('.chips').scrollLeft = chips;
   document.querySelectorAll('.tabs button').forEach(b => b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   const c = $('#dock-cta'); c.dataset.act = tab === 'cat' ? 'breathe' : 'edit';
   c.innerHTML = tab === 'cat' ? ico('air') + 'Подышать' : ico('plus') + 'Добавить';
@@ -243,9 +243,6 @@ const canPush = () => 'serviceWorker' in navigator && 'PushManager' in window &&
 function installSheet() {
   open('На экран «Домой»', `<div class="body"><ol class="steps"><li><span>Откройте эту страницу в Safari.</span></li><li><span>Нажмите «Поделиться». Если кнопки не видно, она внутри меню рядом с адресом.</span></li><li><span>Нажмите «Показать больше», затем «Добавить на экран “Домой”» и «Добавить».</span></li><li><span>Откройте приложение с новой иконки и включите напоминания.</span></li></ol>
     <p class="note">Добавляйте лекарства уже там: у Safari и у приложения на экране «Домой» отдельные списки.</p></div>`);
-}
-function settingsSheet() {
-  open('Настройки', `<div class="body"><label class="switch"><span>Раздел с Люциком<small>Если выключить, вкладка и напоминания о нём пропадут. Расписание и отметки сохранятся.</small></span><input type="checkbox" data-set="lucik" ${S.cat.off ? '' : 'checked'}></label></div>`);
 }
 function remindersSheet() {
   const on = S.push && permission() === 'granted';
@@ -335,17 +332,15 @@ function toast(text, back) {
 }
 
 /* ---------- events ---------- */
-const go = sel => $(sel).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
 const acts = {
   tab: b => { tab = b.dataset.tab; picked = month = null; render(); scrollTo(0, 0); },
   day: b => { picked = b.dataset.day === today() ? null : b.dataset.day; render(); $(`[data-act=day][data-day="${b.dataset.day}"]`)?.focus({ preventScroll: true }); },
-  'goto-today': () => { picked = null; render(); go('#day'); }, 'goto-cal': () => go('#cal'),
   check: b => { const { kind, day: d, key, time } = b.dataset;
     save(() => { const box = kind === 'med' ? S.log : S.cat.log, k = kind === 'med' ? key : time; box[d] ||= {}; box[d][k] ? delete box[d][k] : box[d][k] = d === today() ? hhmm() : time; });
     $(`.check[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); },
   take: b => { const t = today(), keys = items(t, 'med').filter(i => !i.done && i.time === b.dataset.time).map(i => i.key);
     save(() => { S.log[t] ||= {}; for (const k of keys) S.log[t][k] = hhmm(); }); toast('Отмечено', () => save(() => keys.forEach(k => delete S.log[t][k]))); },
-  edit: b => editSheet(b.dataset.id), close: () => sheet.close(), install: installSheet, settings: settingsSheet, reminders: remindersSheet, widget: widgetSheet, 'cat-settings': catSheet,
+  edit: b => editSheet(b.dataset.id), close: () => sheet.close(), install: installSheet, reminders: remindersSheet, widget: widgetSheet, 'cat-settings': catSheet,
   delete: b => { const i = S.meds.findIndex(m => m.id === b.dataset.id), m = S.meds[i]; save(() => S.meds.splice(i, 1)); sheet.close(); toast(`${m.name}: удалено`, () => save(() => S.meds.splice(i, 0, m))); },
   'time-add': b => { const all = [...b.parentNode.querySelectorAll('input')]; b.insertAdjacentHTML('beforebegin', timeBox(all.some(i => i.value === '21:00') ? '14:00' : '21:00')); b.closest('fieldset').querySelector('.err').textContent = ''; },
   'phase-add': b => { const all = phases(), last = all.at(-1), form = sheet.querySelector('[name=form]:checked').value;
@@ -375,7 +370,8 @@ document.addEventListener('submit', e => { e.preventDefault();
   if (e.target.id === 'cat-form') { const t = readTimes(e.target); if (!t.length) return $('#e-time').textContent = 'Добавьте хотя бы одно время'; save(() => { carry(S.cat.log[today()], '', S.cat.times, t); S.cat.times = t; S.cat.seconds = +$('#sec').dataset.s; S.cat.ownSeconds = true; }); sheet.close(); toast('Сохранено'); } });
 document.addEventListener('input', e => { const x = e.target.closest?.('.field, fieldset')?.querySelector('.err') || (e.target.name === 'end' || e.target.name === 'start' ? $('#e-end') : null); if (x) x.textContent = ''; e.target.removeAttribute?.('aria-invalid'); });
 document.addEventListener('change', e => { if (e.target.name === 'form') sheet.querySelectorAll('[name=dose]').forEach(i => i.placeholder = DOSE[e.target.value]);
-  const k = e.target.dataset?.set; if (k) save(() => k === 'lucik' ? S.cat.off = !e.target.checked : k === 'cat' ? S.cat.remind = e.target.checked : S[k] = e.target.checked); });
+  const k = e.target.dataset?.set; if (k) save(() => k === 'lucik' ? S.cat.off = !e.target.checked : k === 'cat' ? S.cat.remind = e.target.checked : S[k] = e.target.checked);
+  if (k === 'lucik') { const i = $('[data-set=lucik]'); i.focus({ preventScroll: true }); i.scrollIntoView({ block: 'center' }); } });
 br.addEventListener('cancel', e => { e.preventDefault(); finishBreath(false); });
 
 let lastTick = '';

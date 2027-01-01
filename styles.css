@@ -39,18 +39,14 @@ main { max-width: 520px; margin: auto; padding-bottom: calc(112px + env(safe-are
 .hero .act { margin-top: 14px; min-height: 54px; padding: 0 30px; border-radius: 27px; background: #fff; color: var(--press); font: 800 1.5rem/1 Sofia, sans-serif; transition: scale .2s var(--out); }
 .act:active, .cta:active, .check:active, .primary:active { scale: .95; }
 
-/* chips */
-.chips { display: flex; gap: var(--gap); overflow-x: auto; scrollbar-width: none; padding: 12px 16px; scroll-padding: 16px; scroll-snap-type: x proximity; }
-.chips::-webkit-scrollbar { display: none; }
-.chip { display: flex; align-items: center; gap: 10px; flex: none; min-height: 68px; padding: 8px 20px 8px 10px; background: var(--card); border-radius: 24px; text-align: left; scroll-snap-align: start; }
-.chip img { width: 46px; height: 46px; object-fit: contain; }
-.chip b { display: block; font: 800 1.3125rem/1.1 Sofia, sans-serif; }
-.chip span span { color: var(--soft); font-size: .9375rem; }
-
 /* cards */
-.card { background: var(--card); border-radius: var(--r); margin: 0 10px var(--gap); padding: 24px 16px 12px; }
-.card > h2 { text-align: center; }
-.card > .sub { text-align: center; color: var(--soft); margin: 4px 0 16px; }
+.hero { margin-bottom: var(--gap); }
+.card { background: var(--card); border-radius: var(--r); margin: 0 10px var(--gap); padding: 24px 18px 12px; }
+.card .sub { color: var(--soft); margin: 4px 0 16px; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.link { min-height: 44px; margin: -8px 0; padding: 0 16px; border-radius: 22px; background: var(--tint); color: var(--deep); font-weight: 650; }
+.ic { width: 44px; height: 44px; margin: 0 4px; border-radius: 50%; background: var(--tint); color: var(--deep); display: grid; place-items: center; flex: none; }
+.card h2 + .rows { margin-top: 8px; } label.row { cursor: pointer; }
 .week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin: 0 0 12px; }
 .week button { min-height: 62px; border-radius: 20px; display: grid; place-content: center; justify-items: center; gap: 3px; font-size: .8125rem; color: var(--soft); }
 .week b { font: 800 1.375rem/1 Sofia, sans-serif; color: var(--ink); }
@@ -71,12 +67,13 @@ main { max-width: 520px; margin: auto; padding-bottom: calc(112px + env(safe-are
 .check svg { width: 28px; height: 28px; stroke-width: 3; stroke-dasharray: 24; stroke-dashoffset: 24; transition: stroke-dashoffset .3s var(--out); }
 .check[aria-pressed=true] { background: var(--press); border-color: var(--press); color: #fff; } .check[aria-pressed=true] svg { stroke-dashoffset: 0; }
 .is-done .t b { color: var(--soft); }
-.empty { text-align: center; padding: 8px 12px 20px; color: var(--soft); } .empty img { width: 96px; height: 96px; display: block; margin: 0 auto 8px; object-fit: contain; }
+.empty { display: flex; align-items: center; gap: 12px; padding: 0 0 12px; color: var(--soft); } .empty img { width: 64px; height: 64px; flex: none; object-fit: contain; }
 .install { display: flex; align-items: center; gap: 14px; width: calc(100% - 20px); text-align: left; padding: 12px 16px; margin: 0 10px var(--gap); background: var(--ink); color: #fff; border-radius: var(--r); }
 .install img { width: 56px; height: 56px; border-radius: 14px; } .install b { display: block; font: 800 1.375rem/1.1 Sofia, sans-serif; } .install span span { font-size: .9375rem; color: #e6d5dc; } .install svg { margin-left: auto; }
+@media (max-width: 374px) { .card { padding-inline: 14px; } .row { gap: 8px; } .row > img { width: 40px; height: 40px; } .check { width: 46px; height: 46px; } }
 
 /* month tracker */
-.month { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; } .month b { font: 800 1.5rem/1 Sofia, sans-serif; }
+.month { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; } .month b { order: -1; margin-right: auto; font: 800 1.5rem/1 Sofia, sans-serif; }
 .icon { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: var(--tint); color: var(--deep); } .icon:disabled { opacity: .35; }
 .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; padding-bottom: 8px; }
 .cal small { color: var(--soft); font-size: .8125rem; padding: 4px 0; }
